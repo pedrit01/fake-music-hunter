@@ -5,7 +5,8 @@ import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { ACTIVE_STATUSES, CLASSIFICATIONS } from "../api/types";
 import { ClassificationBadge, StatusBadge } from "../components/Badges";
-import { describeSource, formatDate } from "../format";
+import { Loading } from "../components/Progress";
+import { describeSource, formatCount, formatDate } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 const PAGE_SIZE = 25;
@@ -27,7 +28,7 @@ export function HistoryPage() {
     <>
       <h1>Historial</h1>
       {jobs.isError && !jobs.data && <div className="notice notice-error">{jobs.error.message}</div>}
-      {jobs.isPending && <p className="muted">Cargando…</p>}
+      {jobs.isPending && <Loading>Cargando el historial…</Loading>}
       {jobs.data && jobs.data.items.length === 0 && (
         <div className="notice notice-info">
           Todavía no hay análisis. <Link to="/">Lanza el primero</Link>.
@@ -35,23 +36,26 @@ export function HistoryPage() {
       )}
 
       {jobs.data && jobs.data.items.length > 0 && (
-        <div className="card table-wrap">
+        <div className="card">
+          {/* Región con foco para poder desplazar la tabla con el teclado */}
+          <div className="table-wrap" role="region" aria-labelledby="history-caption" tabIndex={0}>
           <table>
+            <caption id="history-caption" className="visually-hidden">Análisis anteriores</caption>
             <thead>
               <tr>
-                <th>Análisis</th>
-                <th>Estado</th>
-                <th className="hide-mobile">Fecha</th>
-                <th className="hide-mobile">Resumen</th>
+                <th scope="col">Análisis</th>
+                <th scope="col">Estado</th>
+                <th scope="col" className="hide-mobile">Fecha</th>
+                <th scope="col" className="hide-mobile">Resumen</th>
               </tr>
             </thead>
             <tbody>
               {jobs.data.items.map((job) => (
                 <tr key={job.id}>
-                  <td>
+                  <th scope="row">
                     <Link to={`/jobs/${job.id}`}>{describeSource(job)}</Link>
-                    <div className="small muted">{job.processed} de {job.total} archivos</div>
-                  </td>
+                    <div className="small muted">{formatCount(job.processed)} de {formatCount(job.total)} archivos</div>
+                  </th>
                   <td><StatusBadge value={job.status} /></td>
                   <td className="hide-mobile small">{formatDate(job.created_at)}</td>
                   <td className="hide-mobile">
@@ -65,6 +69,7 @@ export function HistoryPage() {
               ))}
             </tbody>
           </table>
+          </div>
           {total > PAGE_SIZE && (
             <div className="pagination">
               <button disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Anterior</button>

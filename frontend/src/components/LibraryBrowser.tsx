@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 
 import { api } from "../api/client";
 import { Icon } from "./Icon";
+import { Loading } from "./Progress";
 import { useHealth } from "../hooks/useHealth";
 
 const FORMATS = [".flac", ".wav", ".mp3"];
@@ -52,7 +53,7 @@ export function LibraryBrowser() {
       <Breadcrumbs path={path} onNavigate={setPath} />
 
       {folder.isError && <div className="notice notice-error">{folder.error.message}</div>}
-      {folder.isPending && <p className="muted">Cargando carpeta…</p>}
+      {folder.isPending && <Loading>Cargando carpeta…</Loading>}
 
       {folder.data && (
         <>

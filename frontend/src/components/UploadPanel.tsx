@@ -6,6 +6,7 @@ import { fromDataTransfer, fromFileList, isHidden, type PickedFile } from "../fo
 import { formatBytes, formatCount } from "../format";
 import { useHealth } from "../hooks/useHealth";
 import { Icon } from "./Icon";
+import { ProgressBar } from "./Progress";
 
 const ALLOWED_EXTENSIONS = [".mp3", ".flac", ".wav"];
 // El servidor (Starlette) no acepta más de 1000 archivos en una misma petición
@@ -26,6 +27,8 @@ export function UploadPanel() {
   const [selected, setSelected] = useState<SelectedFile[]>([]);
   const [ignored, setIgnored] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  // Fracción subida (0–1); null mientras el navegador aún no sabe el tamaño total
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,17 +77,17 @@ export function UploadPanel() {
   const validFiles = selected.filter((item) => item.problem === null);
   const totalBytes = validFiles.reduce((sum, item) => sum + item.file.size, 0);
   const tooManyFiles = validFiles.length > MAX_FILES_PER_UPLOAD;
-  const uploading = progress !== null;
 
   const startUpload = async () => {
     setError(null);
-    setProgress(0);
+    setProgress(null);
+    setUploading(true);
     try {
       const job = await uploadFiles(validFiles, setProgress);
       navigate(`/jobs/${job.id}`);
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : "No se pudo subir");
-      setProgress(null);
+      setUploading(false);
     }
   };
 
@@ -152,11 +155,10 @@ export function UploadPanel() {
 
       {uploading ? (
         <div>
-          <p className="small">Subiendo… {Math.round((progress ?? 0) * 100)} %</p>
-          <div className="progress" role="progressbar" aria-label="Progreso de la subida"
-            aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((progress ?? 0) * 100)}>
-            <div className="progress-bar" style={{ width: `${(progress ?? 0) * 100}%` }} />
-          </div>
+          <p className="small">{uploadStatusText(progress)}</p>
+          {/* Indeterminada antes de conocer el tamaño y mientras el servidor guarda los archivos */}
+          <ProgressBar label="Progreso de la subida"
+            value={progress === null || progress >= 1 ? undefined : progress} />
         </div>
       ) : (
         <div className="row" style={{ marginTop: 12 }}>
@@ -168,6 +170,12 @@ export function UploadPanel() {
       )}
     </div>
   );
+}
+
+function uploadStatusText(progress: number | null): string {
+  if (progress === null) return "Preparando la subida…";
+  if (progress >= 1) return "Guardando los archivos en el servidor…";
+  return `Subiendo… ${Math.round(progress * 100)} %`;
 }
 
 /** Identifica un archivo para no añadirlo dos veces si se elige la misma carpeta otra vez. */

@@ -16,6 +16,13 @@ const queryClient = new QueryClient({
   },
 });
 
+// Las pestañas usan el atributo focusgroup (navegación con flechas). Firefox y
+// Safari aún no lo soportan: allí cargamos el polyfill, que vigila el DOM y
+// también se aplica a lo que React pinte después.
+if (!("focusGroup" in HTMLElement.prototype)) {
+  import("@microsoft/focusgroup-polyfill/shadowless").then(({ polyfillBodyAndObserve }) => polyfillBodyAndObserve());
+}
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>

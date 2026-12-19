@@ -16,5 +16,5 @@ Todo se ejecuta en Docker, con los comandos de `CLAUDE.md`.
 
 ## 3. Verificación
 
-- [ ] 3.1 `pytest` y `npm run build` en Docker.
-- [ ] 3.2 Probar en el navegador: elegir y arrastrar una carpeta con subcarpetas de la biblioteca de prueba.
+- [x] 3.1 `pytest` y `npm run build` en Docker.
+- [x] 3.2 Probar en el navegador (Playwright): elegir una carpeta con subcarpetas, portada y .DS_Store. El arrastre de carpetas queda por probar a mano.

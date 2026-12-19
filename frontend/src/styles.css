@@ -1,51 +1,42 @@
 /* Tokens de diseño. Los colores de clasificación coinciden con los de la CLI
-   (verde, rojo, amarillo, gris) y siempre van acompañados de texto. */
+   (verde, rojo, amarillo, gris) y siempre van acompañados de texto.
+   light-dark() elige el valor según el esquema de color del sistema. */
 :root {
-  --bg: #f6f7f9;
-  --surface: #ffffff;
-  --surface-muted: #eef0f3;
-  --border: #d9dde3;
-  --text: #1c2128;
-  --text-muted: #5b6573;
-  --accent: #2563eb;
-  --accent-text: #ffffff;
-  --danger: #c62828;
+  /* Tema claro y oscuro también para los controles nativos y el lienzo */
+  color-scheme: light dark;
 
-  --legitimate: #1e7d3c;
-  --legitimate-bg: #e3f4e8;
-  --fake: #c62828;
-  --fake-bg: #fde7e7;
-  --suspicious: #8a5a00;
-  --suspicious-bg: #fff3d6;
-  --error: #5b6573;
-  --error-bg: #eceff2;
+  --bg: light-dark(#f6f7f9, #111418);
+  --surface: light-dark(#ffffff, #1a1f25);
+  --surface-muted: light-dark(#eef0f3, #232a32);
+  --border: light-dark(#d9dde3, #333c46);
+  --text: light-dark(#1c2128, #e6e9ed);
+  --text-muted: light-dark(#5b6573, #9aa4b1);
+  --accent: light-dark(#2563eb, #5b8def);
+  /* En oscuro el blanco sobre el azul claro solo da 3,2:1; el texto casi negro da 5,8:1 */
+  --accent-text: light-dark(#ffffff, #0b1220);
+  --danger: light-dark(#c62828, #ef6b6b);
+
+  --legitimate: light-dark(#1e7d3c, #5fd38a);
+  --legitimate-bg: light-dark(#e3f4e8, #173323);
+  --fake: light-dark(#c62828, #ff7b7b);
+  --fake-bg: light-dark(#fde7e7, #3d1c1c);
+  --suspicious: light-dark(#8a5a00, #f4c35a);
+  --suspicious-bg: light-dark(#fff3d6, #3a2f14);
+  --error: light-dark(#5b6573, #a3adb9);
+  --error-bg: light-dark(#eceff2, #262d35);
+
+  /* El pulgar de la barra de desplazamiento contrasta al menos 3:1 con el fondo */
+  --scrollbar-thumb: light-dark(#8a939f, #6b7683);
+  --scrollbar-track: transparent;
 
   --radius: 8px;
   --gap: 16px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111418;
-    --surface: #1a1f25;
-    --surface-muted: #232a32;
-    --border: #333c46;
-    --text: #e6e9ed;
-    --text-muted: #9aa4b1;
-    --accent: #5b8def;
-    --danger: #ef6b6b;
-
-    --legitimate: #5fd38a;
-    --legitimate-bg: #173323;
-    --fake: #ff7b7b;
-    --fake-bg: #3d1c1c;
-    --suspicious: #f4c35a;
-    --suspicious-bg: #3a2f14;
-    --error: #a3adb9;
-    --error-bg: #262d35;
-  }
+  /* Casillas y otros controles nativos con el color de la aplicación */
+  accent-color: var(--accent);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 * { box-sizing: border-box; }
@@ -137,9 +128,18 @@ label.check input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
 .check-group legend { float: left; padding: 0; margin-right: 4px; color: var(--text-muted); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: var(--gap); }
-.tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--text-muted); }
-.tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+/* Las pestañas no se parten en dos filas: si no caben, la lista se desplaza */
+.tablist { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--border); margin-bottom: var(--gap); }
+.tablist button { flex: none; position: relative; border: none; border-radius: 0; background: none; color: var(--text-muted); }
+/* El estilo sale de aria-selected, así lo visual nunca contradice lo accesible.
+   El subrayado es un borde (no una sombra) para que se vea también en alto contraste. */
+.tablist [aria-selected="true"] { color: var(--text); }
+.tablist [aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--accent);
+}
 
 /* --- Avisos --- */
 
@@ -172,8 +172,69 @@ label.check input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
 
 /* --- Progreso y resumen --- */
 
-.progress { height: 10px; background: var(--surface-muted); border-radius: 999px; overflow: hidden; }
-.progress-bar { height: 100%; background: var(--accent); transition: width 0.3s ease; }
+/* <progress> con estilo propio. appearance: none desactiva el aspecto nativo;
+   el relleno se pinta con un pseudoelemento distinto en cada motor, y las dos
+   reglas van separadas porque un selector desconocido invalida la regla entera. */
+progress.progress {
+  --progress-radius: 999px;
+  --progress-indeterminate-size: 30%;
+  --progress-indeterminate-duration: 1.5s;
+  appearance: none;
+  display: block;
+  inline-size: 100%;
+  block-size: 10px;
+  border: 0 solid;
+  border-radius: var(--progress-radius);
+  background: var(--surface-muted);
+  overflow: clip;
+  /* Permite colocar el tramo indeterminado en unidades de la pista (cqi) */
+  container-type: inline-size;
+}
+progress.progress::-webkit-progress-bar { background: transparent; }
+progress.progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: var(--progress-radius);
+  transition: inline-size 0.3s;
+  animation: var(--progress-animation, none);
+}
+progress.progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: var(--progress-radius);
+  animation: var(--progress-animation, none);
+}
+/* Sin valor (aún no se sabe cuánto falta): un tramo que recorre la pista */
+progress.progress:indeterminate {
+  --progress-animation: progress-indeterminate var(--progress-indeterminate-duration) infinite linear;
+}
+@keyframes progress-indeterminate {
+  from, to {
+    inline-size: var(--progress-indeterminate-size);
+    margin-right: auto;
+  }
+  from { translate: -100%; }
+  to { translate: 100cqi; }
+}
+
+/* Indicador de carga: un <progress> indeterminado dibujado como un anillo que gira */
+.loading { display: flex; gap: 8px; align-items: center; }
+progress.spinner {
+  --spinner-size: 1.1em;
+  --spinner-duration: 0.9s;
+  appearance: none;
+  flex: none;
+  inline-size: var(--spinner-size);
+  block-size: var(--spinner-size);
+  border: 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) 0 110deg, var(--surface-muted) 0);
+  /* Vacía el centro para que quede un anillo */
+  mask-image: radial-gradient(farthest-side, transparent calc(100% - 3px), black calc(100% - 3px));
+  animation: spinner-spin var(--spinner-duration) linear infinite;
+}
+progress.spinner::-webkit-progress-bar,
+progress.spinner::-webkit-progress-value { display: none; }
+progress.spinner::-moz-progress-bar { display: none; }
+@keyframes spinner-spin { to { rotate: 1turn; } }
 
 .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .summary-item {
@@ -215,40 +276,112 @@ label.check input[type="checkbox"] { width: 18px; height: 18px; margin: 0; }
 
 /* --- Tablas --- */
 
-.table-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; }
+/* La tabla se desplaza dentro de su caja (también con teclado, por el tabindex)
+   y se adapta al ancho de la caja, no al de la ventana. */
+.table-wrap {
+  overflow: auto;
+  max-block-size: min(720px, 75vh);
+  container-type: inline-size;
+}
+/* separate en lugar de collapse: con collapse los bordes de la cabecera fija se pierden al desplazar */
+table { width: 100%; border-collapse: separate; border-spacing: 0; }
 th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
-th { font-size: 0.85rem; color: var(--text-muted); font-weight: 600; white-space: nowrap; }
-th button { border: none; background: none; padding: 0; color: inherit; font-weight: inherit; }
+thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--surface);
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* Cabeceras de fila (el nombre del archivo o del análisis): aspecto de celda normal */
+tbody th { font-weight: inherit; }
+/* El botón ocupa toda la celda y aporta el relleno */
+thead th:has(> button) { padding: 0; }
+thead th button {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  inline-size: 100%;
+  min-block-size: 24px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font-weight: inherit;
+}
+th.number button { justify-content: flex-end; }
+/* El icono de orden es decorativo: el estado lo comunica aria-sort en el <th> */
+.sort-icon { opacity: 0.35; }
+th[aria-sort] .sort-icon { opacity: 1; }
+th[aria-sort="descending"] .sort-icon { rotate: 180deg; }
 tr.clickable { cursor: pointer; }
-tr.clickable:hover td { background: var(--surface-muted); }
-td.file-name { word-break: break-word; }
+tr.clickable:hover > * { background: var(--surface-muted); }
+th.file-name { word-break: break-word; }
 .row-toggle { border: none; background: none; padding: 0; color: inherit; text-align: left; word-break: break-word; }
 /* Cifras alineadas: a la derecha y con dígitos de ancho fijo */
 table { font-variant-numeric: tabular-nums; }
 td.number, th.number { text-align: right; white-space: nowrap; }
 .mobile-only { display: none; }
+/* En tablas estrechas ocultamos columnas secundarias */
+@container (width < 600px) {
+  .hide-mobile { display: none; }
+  .mobile-only { display: block; }
+  /* El motivo queda en el detalle desplegable */
+  .result-reason { display: none; }
+}
 .detail-cell { background: var(--surface-muted); }
 .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 16px; margin: 8px 0 0; }
 .metrics dt { color: var(--text-muted); font-size: 0.8rem; }
 .metrics dd { margin: 0; font-family: var(--mono); }
 .pagination { display: flex; gap: 12px; align-items: center; justify-content: flex-end; margin-top: 12px; }
 
-/* En pantallas estrechas ocultamos columnas secundarias de las tablas */
 @media (max-width: 640px) {
-  .hide-mobile { display: none; }
-  .mobile-only { display: block; }
-  /* El motivo queda en el detalle desplegable */
-  .result-reason { display: none; }
   .card { padding: 14px; }
   .main { padding-top: 16px; }
+}
+
+/* --- Accesibilidad --- */
+
+/* Oculto a la vista pero disponible para lectores de pantalla (no usar display: none) */
+.visually-hidden {
+  position: absolute !important;
+  inline-size: 1px !important;
+  block-size: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+}
+
+/* Alto contraste de Windows: el sistema quita los fondos, así que la barra de
+   progreso y el anillo de carga se dibujan con colores del sistema. Aquí el color
+   es la propia información, por eso se desactiva el ajuste automático. */
+@media (forced-colors: active) {
+  progress.progress, progress.spinner {
+    forced-color-adjust: none;
+    background-color: Canvas;
+    border: 1px solid CanvasText;
+  }
+  progress.progress::-webkit-progress-value { background: Highlight; }
+  progress.progress::-moz-progress-bar { background: Highlight; }
+  progress.spinner { background: conic-gradient(Highlight 0 110deg, Canvas 0); }
 }
 
 /* --- Movimiento reducido --- */
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
+  /* Los indicadores de progreso no se paran (Chromium dejaría la barra vacía):
+     se ralentizan para que se siga viendo que hay algo en marcha. */
+  :where(*:not(progress)), *::before, *::after {
     transition: none !important;
     animation: none !important;
   }
+  progress.progress { --progress-indeterminate-duration: 10s; }
+  progress.spinner { --spinner-duration: 4s; }
 }
