@@ -13,7 +13,7 @@ from src.core import reports
 from src.web.cleanup import ORPHAN_UPLOAD_AGE_SECONDS, run_cleanup
 from src.web.settings import Settings
 from tests.web.conftest import wait_for_job
-from tests.web.fakes import ConcurrencyTracker, slow_analyze
+from tests.web.fakes import ConcurrencyTracker, quick_analyze, slow_analyze
 
 
 # --- Salud y biblioteca -------------------------------------------------------
@@ -140,6 +140,35 @@ def test_upload_sanitizes_file_names(client):
 
     results = client.get(f"/api/jobs/{job_id}/results").json()["items"]
     assert results[0]["file_name"] == "evil.flac"
+    assert results[0]["file_path"] == "evil.flac"
+
+
+def test_upload_folder_keeps_relative_paths(client, settings):
+    # Al subir una carpeta, el navegador manda la ruta relativa como nombre
+    names = ["Disco/CD1/01.flac", "Disco/CD2/01.flac", "Disco\\portada\\..\\02.mp3"]
+    job_id = client.post("/api/jobs/upload", files=_files(*names)).json()["id"]
+    job = wait_for_job(client, job_id)
+
+    assert job["status"] == "completed"
+    results = client.get(f"/api/jobs/{job_id}/results").json()["items"]
+    assert sorted(r["file_path"] for r in results) == [
+        "Disco/CD1/01.flac", "Disco/CD2/01.flac", "Disco/portada/02.mp3"]
+    assert {r["file_name"] for r in results} == {"01.flac", "02.mp3"}
+
+
+def test_upload_folder_never_writes_outside_upload_dir(make_client, settings):
+    written = []
+
+    def record_path(path, display_path=None):
+        written.append(path)
+        return quick_analyze(path, display_path)
+
+    client = make_client(analyze=record_path)
+    job_id = client.post("/api/jobs/upload", files=_files("../../fuera/evil.flac", "a/b/c.wav")).json()["id"]
+    wait_for_job(client, job_id)
+
+    # Los archivos se guardan planos dentro de la carpeta de la subida
+    assert [path.parent for path in written] == [settings.uploads_dir / job_id] * 2
 
 
 def test_upload_rejects_unsupported_format(client, settings):

@@ -3,6 +3,7 @@
 import type {
   AnalysisResult, Health, Job, LibraryFolder, LibraryJobParams, Page, ResultFilters,
 } from "./types";
+import type { PickedFile } from "../folderFiles";
 
 /** Error de la API con el mensaje que devuelve el servidor (campo "detail"). */
 export class ApiError extends Error {
@@ -86,10 +87,11 @@ export const api = {
  * Usa XMLHttpRequest en lugar de fetch porque fetch no informa del
  * progreso de la subida.
  */
-export function uploadFiles(files: File[], onProgress: (fraction: number) => void): Promise<Job> {
+export function uploadFiles(files: PickedFile[], onProgress: (fraction: number) => void): Promise<Job> {
   return new Promise((resolve, reject) => {
     const form = new FormData();
-    files.forEach((file) => form.append("files", file, file.name));
+    // Como nombre va la ruta relativa, para que los resultados conserven las carpetas
+    files.forEach(({ file, path }) => form.append("files", file, path));
 
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/jobs/upload");

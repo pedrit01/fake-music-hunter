@@ -34,7 +34,7 @@ export function LibraryBrowser() {
         <strong>No hay ninguna biblioteca de música montada.</strong>
         <p className="small">
           Monta tu carpeta de música en el contenedor (por ejemplo <code>-v /ruta/musica:/music:ro</code>)
-          para poder analizarla desde aquí. Mientras tanto, puedes usar la pestaña "Subir archivos".
+          para poder analizarla desde aquí. Mientras tanto, puedes usar la pestaña "Subir archivos o carpetas".
         </p>
       </div>
     );

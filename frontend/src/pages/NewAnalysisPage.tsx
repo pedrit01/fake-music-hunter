@@ -23,7 +23,7 @@ export function NewAnalysisPage() {
         </button>
         <button role="tab" aria-selected={tab === "upload"} className={tab === "upload" ? "active" : ""}
           onClick={() => setTab("upload")}>
-          Subir archivos
+          Subir archivos o carpetas
         </button>
       </div>
       {tab === "library" ? <LibraryBrowser /> : <UploadPanel />}

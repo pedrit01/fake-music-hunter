@@ -6,7 +6,7 @@ import asyncio
 import io
 import json
 import shutil
-from pathlib import Path, PurePath
+from pathlib import Path, PurePosixPath
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -66,10 +66,11 @@ async def create_upload_job(
     store: JobStore = Depends(get_store),
     manager: JobManager = Depends(get_manager),
 ) -> dict:
-    # Validamos todas las extensiones antes de escribir nada en disco
+    # Validamos todas las extensiones antes de escribir nada en disco.
+    # Al subir una carpeta, el nombre trae su ruta relativa ("Disco/01.flac").
     names = [_safe_upload_name(upload.filename) for upload in files]
     for name in names:
-        if Path(name).suffix.lower() not in SUPPORTED_FORMATS:
+        if PurePosixPath(name).suffix.lower() not in SUPPORTED_FORMATS:
             allowed = ", ".join(SUPPORTED_FORMATS)
             raise HTTPException(status_code=400,
                                 detail=f"Formato no soportado: {name}. Formatos admitidos: {allowed}")
@@ -81,8 +82,9 @@ async def create_upload_job(
     to_analyze = []
     try:
         for index, (upload, name) in enumerate(zip(files, names)):
-            # El prefijo evita colisiones si dos archivos se llaman igual
-            destination = upload_dir / f"{index:04d}_{name}"
+            # En disco solo va el nombre, sin carpetas; el prefijo evita
+            # colisiones si dos archivos se llaman igual
+            destination = upload_dir / f"{index:04d}_{PurePosixPath(name).name}"
             await _save_upload(upload, destination, name, settings.max_upload_bytes)
             to_analyze.append(FileToAnalyze(path=destination, display_path=name))
     except BaseException:
@@ -215,11 +217,17 @@ def _normalize_formats(formats: list[str]) -> list[str]:
 
 
 def _safe_upload_name(filename: Optional[str]) -> str:
-    """Se queda solo con el nombre, sin carpetas (evita escribir fuera de la subida)."""
-    name = PurePath((filename or "").replace("\\", "/")).name.strip()
-    if not name or name in (".", ".."):
+    """Nombre que se mostrará al usuario, con la ruta relativa si sube una carpeta.
+
+    Descarta las partes vacías, '.' y '..', así que el resultado siempre es una
+    ruta relativa limpia ("Disco/01.flac"). Solo sirve para mostrarla: en disco
+    se guarda únicamente el nombre del archivo.
+    """
+    parts = [part.strip() for part in (filename or "").replace("\\", "/").split("/")]
+    parts = [part for part in parts if part not in ("", ".", "..")]
+    if not parts:
         raise HTTPException(status_code=400, detail="Archivo sin nombre")
-    return name
+    return "/".join(parts)
 
 
 async def _save_upload(upload: UploadFile, destination: Path, name: str, max_bytes: int) -> None:
