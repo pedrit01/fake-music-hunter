@@ -85,7 +85,11 @@ El usuario SHALL elegir una o varias carpetas de la biblioteca disponibles, y la
 - **THEN** la canción queda como no encontrada
 
 ### Requirement: Coincidencia aproximada de nombres
-La coincidencia SHALL comparar el artista y el título de la lista con el nombre del archivo, el de sus carpetas y, si las hay, las etiquetas del archivo. SHALL ignorar mayúsculas, tildes, puntuación, apóstrofos tipográficos, `_` frente a espacio, números de pista y de cara al principio, sufijos de copia como `(2)` y la extensión, y SHALL tratar como equivalentes `feat.`/`ft.`/`&`/`and`/`vs` y `Rmx`/`Remix`.
+La coincidencia SHALL comparar el artista y el título de la lista con el nombre del archivo, el de sus carpetas y, si las hay, las etiquetas del archivo. SHALL ignorar mayúsculas, tildes, puntuación, apóstrofos tipográficos, `_` frente a espacio, números de pista y de cara al principio, sufijos de copia como `(2)` y la extensión, y SHALL tratar como equivalentes `feat.`/`ft.`/`&`/`and`/`vs`, `Rmx`/`Remix` y la g que se come el apóstrofo (`Livin’`/`Living`). Las etiquetas de los WAV SHALL leerse tanto de ID3 como del bloque RIFF `LIST/INFO`.
+
+#### Scenario: WAV nombrado solo por su cara
+- **WHEN** la lista pide "Javi Boss – Oh Shit" y existe `A.wav` con artista "Javi Boss" y título "Oh Shit" en su bloque RIFF INFO
+- **THEN** el archivo es candidato de esa canción
 
 #### Scenario: Nombre con guiones bajos y número de pista
 - **WHEN** la lista pide "The Stunned Guys – Raise Cain" y existe `101_the_stunned_guys_-_raise_cain_(masters_of_hardcore_anthem_2007).flac`
@@ -104,7 +108,9 @@ La coincidencia SHALL comparar el artista y el título de la lista con el nombre
 - **THEN** solo `RoughSketch - Mask.mp3` es candidato
 
 ### Requirement: La versión distingue canciones
-Un remix, mix o versión con nombre propio SHALL considerarse una canción distinta del original. Si la lista indica una versión, solo SHALL ser candidata una copia con esa versión. Si no la indica, las copias con otra versión con nombre propio MUST NOT ser candidatas. Las indicaciones neutras (`Original Mix`, `Extended Mix`, `Remaster`, `Remastered`, `Radio Edit`, el año) MUST NOT impedir la coincidencia.
+Un remix, mix o versión con nombre propio SHALL considerarse una canción distinta del original. Si la lista indica una versión, solo SHALL aceptarse una copia con esa versión. Si no la indica, las copias con otra versión con nombre propio MUST NOT aceptarse, salvo que esa versión lleve solo el nombre de los artistas de la lista ("Rising (Raul Soto & Miguel Serna Remix)" para "Raúl Soto & Miguel Serna – Rising"). Las indicaciones neutras (`Original Mix`, `Extended Mix`, `Remaster`, `Remastered`, `Radio Edit`, el año) MUST NOT impedir la coincidencia. Si la lista pide una versión neutra de forma explícita (`Original Mix`), MUST NOT aceptarse ningún remix, aunque sea de los propios artistas.
+
+Si no hay ninguna copia de la versión pedida, las copias de otras versiones SHALL ofrecerse como candidatos para que el usuario elija una a mano, con la canción marcada para revisión. MUST NOT aceptarse solas, y MUST NOT ofrecerse si existe alguna copia de la versión pedida.
 
 #### Scenario: Remix pedido
 - **WHEN** la lista pide "Dasha – My Way (DJ Juanma Remix)" y existen `Dasha - My Way (DJ Juanma Remix).wav` y `B. Dasha - My Way (Tim Wokan Remix).wav`
@@ -113,6 +119,18 @@ Un remix, mix o versión con nombre propio SHALL considerarse una canción disti
 #### Scenario: Original pedido
 - **WHEN** la lista pide "Distortion – Raveworld" sin versión y existen `Distortion - Raveworld (Remastered).mp3` y `Distortion - Raveworld (X Remix).mp3`
 - **THEN** la copia Remastered es candidata y la del remix no
+
+#### Scenario: Remix de los propios artistas
+- **WHEN** la lista pide "Raúl Soto & Miguel Serna – Rising" sin versión y existe un archivo con la etiqueta de título "Rising (Raul Soto & Miguel Serna Remix)"
+- **THEN** el archivo es una copia aceptada de la canción
+
+#### Scenario: Solo existen otras versiones
+- **WHEN** la lista pide "DJ Litos & Barracas – I Kissed a Girl" sin versión y solo existen sus remixes "Di Carlo Remix" y "Raul Soto & Miguel Serna Remix"
+- **THEN** los dos remixes son candidatos sin aceptar, la canción queda no encontrada y marcada para revisión, y el usuario puede elegir uno a mano
+
+#### Scenario: Versión del archivo sin paréntesis frente a artistas del nombre
+- **WHEN** la lista pide "Jordan James – Livin’ on a Prayer (Miguel Serna & Raúl Soto Remix)" y existen `… Living On A Prayer (Raul Soto & Miguel Serna Mix).MP3` y `Dj Raul Soto & Dj Miguel Serna … - Living On A Prayer (Original Mix).MP3`
+- **THEN** solo se acepta el remix, con confianza segura: los nombres del artista en el Original Mix no cuentan como su versión
 
 ### Requirement: Confianza de la coincidencia
 Cada canción con candidatos SHALL tener una confianza: **segura** si la copia elegida coincide en artista, título y versión, y **dudosa** si falta alguno o hay candidatos muy parecidos entre sí que podrían ser otra canción. Las canciones dudosas SHALL marcarse para revisión, y entran en la playlist con la copia elegida mientras el usuario no indique lo contrario.
