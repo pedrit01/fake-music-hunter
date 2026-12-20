@@ -46,7 +46,7 @@ Solo necesitas [Docker](https://docs.docker.com/get-docker/). La imagen está pu
 docker run -d --name fake-music-hunter -p 127.0.0.1:8000:8000 \
   -v "/ruta/a/tu/musica":/music:ro \
   -v fmh-data:/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.1.0
+  ghcr.io/pedrit01/fake-music-hunter:2.2.0
 ```
 
 Abre **http://localhost:8000**, elige una carpeta de tu biblioteca y pulsa "Analizar".
@@ -62,7 +62,8 @@ Otras formas de usarlo:
 
 ## 🌐 Interfaz web
 
-- **Analizar la biblioteca**: navega por las carpetas de la música montada, mira cuántos archivos hay de cada formato y lanza el análisis de una carpeta, con o sin subcarpetas y eligiendo los formatos.
+- **Tus carpetas**: añade carpetas de tus discos o de tu carpeta de usuario con un explorador (o pegando la ruta copiada del Finder) y quítalas cuando quieras. Se analizan en su sitio, sin copiarlas ni subirlas, y la lista se conserva entre reinicios. Ver [Añadir tus carpetas desde la web](#añadir-tus-carpetas-desde-la-web).
+- **Analizar la biblioteca**: navega por cualquiera de tus carpetas, mira cuántos archivos hay de cada formato y lanza el análisis de una subcarpeta, con o sin subcarpetas y eligiendo los formatos.
 - **Subir archivos sueltos**: arrastra y suelta MP3, FLAC o WAV. Se validan el formato y el tamaño antes de subirlos y se borran al terminar el análisis.
 - **Progreso en vivo**: el contador y la barra avanzan solos, y el título de la pestaña muestra el porcentaje (`45 % · Analizando…`), así que puedes seguirlo desde otra pestaña. Se puede cancelar y lo ya analizado se conserva.
 - **Problemas primero**: los resultados salen ordenados por gravedad (Fake → Sospechoso → Error → Legítimo). Puedes filtrar por "Solo problemas", clasificación o formato, buscar por nombre y ordenar por cualquier columna. La ordenación se aplica a todos los resultados, no solo a la página visible.
@@ -80,15 +81,15 @@ La imagen incluye la interfaz web, la API y la CLI. No hace falta instalar Pytho
 ### Imagen publicada
 
 ```bash
-docker pull ghcr.io/pedrit01/fake-music-hunter:2.1.0
+docker pull ghcr.io/pedrit01/fake-music-hunter:2.2.0
 
 docker run -d --name fake-music-hunter -p 127.0.0.1:8000:8000 \
   -v "/ruta/a/tu/musica":/music:ro \
   -v fmh-data:/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.1.0
+  ghcr.io/pedrit01/fake-music-hunter:2.2.0
 ```
 
-Hay una etiqueta por versión (`2.1.0`) y `latest`. Para actualizar, descarga la etiqueta nueva, borra el contenedor (`docker rm -f fake-music-hunter`) y vuelve a crearlo: el historial sigue en el volumen `fmh-data`.
+Hay una etiqueta por versión (`2.2.0`) y `latest`. Para actualizar, descarga la etiqueta nueva, borra el contenedor (`docker rm -f fake-music-hunter`) y vuelve a crearlo: el historial sigue en el volumen `fmh-data`.
 
 ### Con Docker Compose
 
@@ -97,19 +98,56 @@ Hay una etiqueta por versión (`2.1.0`) y `latest`. Para actualizar, descarga la
 ```bash
 git clone https://github.com/pedrit01/fake-music-hunter.git
 cd fake-music-hunter
-git checkout Version-2.1.0   # opcional: fija la versión
+git checkout Version-2.2.0   # opcional: fija la versión
 
-MUSIC_DIR="/ruta/a/tu/musica" docker compose up -d
+docker compose up -d
 ```
 
-La primera vez construye la imagen, lo que tarda unos minutos. El historial se guarda en `./data`. Para pararlo, `docker compose down`. Para actualizar:
+La primera vez construye la imagen, lo que tarda unos minutos. Después abre http://localhost:8000 y añade tus carpetas desde la pestaña "Biblioteca" (ver la sección siguiente). El historial y la lista de carpetas se guardan en `./data`. Para pararlo, `docker compose down`. Para actualizar:
 
 ```bash
 git pull
-MUSIC_DIR="/ruta/a/tu/musica" docker compose up -d --build
+docker compose up -d --build
+```
+
+Si prefieres la forma clásica, con una única carpeta fija, define `MUSIC_DIR`: se monta en `/music` y aparece en la web como una carpeta que no se puede quitar. `MUSIC_DIR` ya no es obligatoria.
+
+```bash
+MUSIC_DIR="/ruta/a/tu/musica" docker compose up -d
 ```
 
 Sin Git, descarga el ZIP del código fuente desde la página de la release.
+
+### Añadir tus carpetas desde la web
+
+Docker no permite montar carpetas nuevas en un contenedor que ya está en marcha. Por eso el `docker-compose.yml` monta **una sola vez**, en solo lectura, las zonas donde puede haber música: tus discos externos (`/Volumes`) y tu carpeta de usuario (`$HOME`). Se montan bajo `/host` con la misma ruta que en tu equipo, así que la web muestra las rutas reales, como `/Volumes/Disco/Musica`.
+
+Dentro de esas zonas eliges desde la web qué carpetas forman tu biblioteca:
+
+1. En la pestaña **Biblioteca**, pulsa **Añadir carpeta**.
+2. Navega hasta la carpeta, o pega su ruta en **Pegar ruta** (en el Finder, selecciónala y pulsa ⌥⌘C) y pulsa **Ir**.
+3. Pulsa **Añadir esta carpeta**. Aparece en **Tus carpetas**, donde puedes explorarla, analizarla entera o analizar una subcarpeta.
+
+**Quitar** una carpeta solo la saca de la lista: no borra ningún archivo ni los análisis ya hechos, y el historial sigue mostrando su ruta. Si desconectas el disco de una carpeta, aparece como "No disponible" hasta que lo vuelvas a conectar, sin reiniciar nada.
+
+Las carpetas ocultas (`.ssh`, `.config`…) y las carpetas `Library` y `Applications` de tu carpeta de usuario no se muestran ni se pueden añadir.
+
+> ⚠️ **Seguridad.** Con estos montajes, cualquiera que pueda abrir la web puede ver los nombres de las carpetas de tus discos y de tu carpeta de usuario (nunca modificarlas: todo es de solo lectura). Por eso el compose publica el puerto solo en `127.0.0.1`. No lo expongas a tu red sin un proxy inverso con autenticación. Si no quieres que se pueda explorar alguna zona, borra su línea en `volumes:`.
+
+**En Linux**, los discos externos suelen estar en `/media` o `/mnt`, y `/Volumes` no existe (Docker crearía una carpeta vacía). Indica dónde están con `FMH_DISKS_DIR`:
+
+```bash
+FMH_DISKS_DIR=/media docker compose up -d
+```
+
+Con `docker run`, monta tú mismo las zonas con la misma ruta bajo `/host`:
+
+```bash
+docker run -d --name fake-music-hunter -p 127.0.0.1:8000:8000 \
+  -v /Volumes:/host/Volumes:ro -v "$HOME":"/host$HOME":ro \
+  -v fmh-data:/data \
+  ghcr.io/pedrit01/fake-music-hunter:2.2.0
+```
 
 ### Construir la imagen
 
@@ -126,14 +164,15 @@ El mismo contenedor ejecuta la CLI con `cli` seguido de sus [opciones](#opciones
 
 ```bash
 docker run --rm -v "/ruta/a/tu/musica":/music:ro -v "$PWD/output":/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.1.0 cli -p /music -o /data/reporte.csv -j /data/reporte.json
+  ghcr.io/pedrit01/fake-music-hunter:2.2.0 cli -p /music -o /data/reporte.csv -j /data/reporte.json
 ```
 
 ### Volúmenes
 
 | Ruta en el contenedor | Uso |
 |-----------------------|-----|
-| `/music` | Tu biblioteca de música. Móntala siempre en solo lectura (`:ro`); la aplicación nunca escribe en ella |
+| `/host/...` | Zonas del host que se pueden explorar desde la web para añadir carpetas, montadas con su misma ruta (`/Volumes` en `/host/Volumes`). Siempre en solo lectura (`:ro`) |
+| `/music` | Opcional: biblioteca clásica, que aparece como carpeta fija. Móntala siempre en solo lectura (`:ro`); la aplicación nunca escribe en ella |
 | `/data` | Base de datos con el historial, subidas temporales y, en modo CLI, los reportes. Se puede borrar sin problema: solo contiene resultados que se pueden regenerar |
 
 ### Configuración
@@ -142,7 +181,8 @@ Se pasa con `-e VARIABLE=valor` en `docker run` o en la sección `environment` d
 
 | Variable | Por defecto | Descripción |
 |----------|-------------|-------------|
-| `FMH_LIBRARY_ROOT` | `/music` | Carpeta de música que se puede navegar y analizar (solo lectura) |
+| `FMH_LIBRARY_ROOT` | `/music` | Carpeta de música fija que se puede navegar y analizar (solo lectura). Solo aparece si existe |
+| `FMH_HOST_ROOT` | `/host` | Carpeta del contenedor bajo la que están montadas las zonas del host que se pueden explorar |
 | `FMH_DATA_DIR` | `/data` | Carpeta escribible: base de datos de trabajos y subidas temporales |
 | `FMH_PORT` | `8000` | Puerto del servicio dentro del contenedor |
 | `FMH_WORKERS` | `min(2, CPUs)` | Archivos que se analizan a la vez |
@@ -167,7 +207,7 @@ La CLI analiza una carpeta, muestra el resultado en la consola y, si se pide, gu
 
 ```bash
 # Con Docker (ver "Modo CLI en Docker")
-docker run --rm -v "/ruta/a/tu/musica":/music:ro ghcr.io/pedrit01/fake-music-hunter:2.1.0 cli -p /music
+docker run --rm -v "/ruta/a/tu/musica":/music:ro ghcr.io/pedrit01/fake-music-hunter:2.2.0 cli -p /music
 
 # Con el ejecutable de Windows (descárgalo de Releases)
 .\fake-music-hunter.exe -p "C:\Music"
@@ -192,7 +232,7 @@ python -m src.main -p "/ruta/a/tu/musica"
 ### Ejemplo de salida
 
 ```
-Fake Music Hunter v2.1.0
+Fake Music Hunter v2.2.0
 ══════════════════════════════════════════════════
 
 📁 Escaneando: C:\Music\Albums
@@ -225,9 +265,13 @@ El servicio web expone una API REST (FastAPI) para lanzar análisis desde otras 
 
 | Método | Ruta | Descripción |
 |--------|------|-------------|
-| GET | `/api/health` | Estado del servicio, versión y si hay biblioteca montada |
-| GET | `/api/library?path=<carpeta>` | Subcarpetas y número de archivos de audio de una carpeta de la biblioteca |
-| POST | `/api/jobs` | Analiza una carpeta: `{"path": "Albums/2024", "recursive": true, "formats": ["flac"]}` |
+| GET | `/api/health` | Estado del servicio, versión, si hay biblioteca (`library_available`) y si se pueden explorar las zonas del host (`host_browsing_available`) |
+| GET | `/api/host?path=<ruta del host>` | Explora las zonas del host montadas, con rutas del Mac (`/Volumes/Disco/Musica`). Sin `path`, devuelve las zonas de partida |
+| GET | `/api/library/folders` | Carpetas de la biblioteca con su disponibilidad; `/music`, si está montada, aparece como carpeta fija (`id: "music"`) |
+| POST | `/api/library/folders` | Añade una carpeta del host: `{"host_path": "/Volumes/Disco/Musica"}`. 400 fuera de las zonas u oculta, 404 si no existe, 409 si ya está |
+| DELETE | `/api/library/folders/{id}` | Quita una carpeta de la biblioteca. No borra archivos ni análisis |
+| GET | `/api/library?folder_id=<id>&path=<carpeta>` | Subcarpetas y número de archivos de audio de una carpeta de la biblioteca (`folder_id` por defecto: `music`) |
+| POST | `/api/jobs` | Analiza una carpeta en su sitio: `{"folder_id": "<id>", "path": "Albums/2024", "recursive": true, "formats": ["flac"]}` |
 | POST | `/api/jobs/upload` | Analiza archivos subidos (`multipart/form-data`, campo `files`) |
 | GET | `/api/jobs` | Historial de análisis (`offset`, `limit`) |
 | GET | `/api/jobs/{id}` | Estado y progreso: `queued`, `running`, `completed`, `failed` o `cancelled` |

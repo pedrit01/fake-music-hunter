@@ -13,7 +13,7 @@ from src.core import reports
 from src.web.cleanup import ORPHAN_UPLOAD_AGE_SECONDS, run_cleanup
 from src.web.settings import Settings
 from tests.web.conftest import wait_for_job
-from tests.web.fakes import ConcurrencyTracker, slow_analyze
+from tests.web.fakes import ConcurrencyTracker, quick_analyze, slow_analyze
 
 
 # --- Salud y biblioteca -------------------------------------------------------
@@ -24,7 +24,7 @@ def test_health(client):
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
-    assert body["version"] == "2.1.0"
+    assert body["version"] == "2.2.0"
     assert body["library_available"] is True
     assert body["max_upload_mb"] == 1
 
@@ -60,6 +60,173 @@ def test_browse_rejects_path_traversal(client):
 
 
 # --- Trabajos de carpeta --------------------------------------------------------
+
+# --- Exploración del host y carpetas de la biblioteca -------------------------
+
+def test_health_reports_host_browsing(make_client, host_settings, client):
+    assert client.get("/api/health").json()["host_browsing_available"] is False
+
+    body = make_client(app_settings=host_settings).get("/api/health").json()
+    assert body["host_browsing_available"] is True
+    assert body["library_available"] is True
+
+
+def test_health_library_available_with_only_host_zones(make_client, host_settings, tmp_path):
+    only_host = host_settings.model_copy(update={"library_root": tmp_path / "sin-music"})
+    body = make_client(app_settings=only_host).get("/api/health").json()
+
+    assert body["library_available"] is True
+    assert body["host_browsing_available"] is True
+
+
+def test_browse_host_zones_and_folders(make_client, host_settings):
+    client = make_client(app_settings=host_settings)
+
+    zones = client.get("/api/host").json()
+    assert [d["path"] for d in zones["directories"]] == ["/Users/ana", "/Volumes"]
+    assert zones["parent"] is None
+
+    music = client.get("/api/host", params={"path": "/Volumes/Disco/Musica"}).json()
+    assert music["path"] == "/Volumes/Disco/Musica"
+    assert music["parent"] == "/Volumes/Disco"
+    assert [d["path"] for d in music["directories"]] == ["/Volumes/Disco/Musica/Techno"]
+    assert music["audio_files"][".mp3"] == 1
+
+    volumes = client.get("/api/host", params={"path": "/Volumes"}).json()
+    assert volumes["parent"] == ""
+    assert "Macintosh HD" not in [d["name"] for d in volumes["directories"]]
+
+
+def test_browse_host_rejects_bad_paths(make_client, host_settings):
+    client = make_client(app_settings=host_settings)
+
+    for bad_path in ("/etc", "/Users/ana/.ssh", "/Users/ana/Library", "Volumes", "/Volumes/../..",
+                     "/Volumes/Macintosh HD"):
+        assert client.get("/api/host", params={"path": bad_path}).status_code == 400, bad_path
+    assert client.get("/api/host", params={"path": "/Volumes/No-existe"}).status_code == 404
+
+
+def test_browse_host_without_zones(client):
+    assert client.get("/api/host").status_code == 503
+    assert client.get("/api/host", params={"path": "/Volumes"}).status_code == 503
+
+
+def test_folders_list_includes_fixed_music(client):
+    folders = client.get("/api/library/folders").json()
+
+    assert folders == [{"id": "music", "name": "Biblioteca (/music)", "host_path": None,
+                        "available": True, "fixed": True}]
+    assert client.delete("/api/library/folders/music").status_code == 400
+
+
+def test_add_and_remove_folder(make_client, host_settings, host):
+    client = make_client(app_settings=host_settings)
+
+    # La barra final y los espacios se normalizan
+    response = client.post("/api/library/folders", json={"host_path": " /Volumes/Disco/Musica/ "})
+    assert response.status_code == 201
+    folder = response.json()
+    assert folder["host_path"] == "/Volumes/Disco/Musica"
+    assert folder["name"] == "Musica"
+    assert folder["available"] is True and folder["fixed"] is False
+
+    duplicate = client.post("/api/library/folders", json={"host_path": "/Volumes/Disco/Musica"})
+    assert duplicate.status_code == 409
+    assert [f["id"] for f in client.get("/api/library/folders").json()] == ["music", folder["id"]]
+
+    assert client.delete(f"/api/library/folders/{folder['id']}").status_code == 204
+    assert client.delete(f"/api/library/folders/{folder['id']}").status_code == 404
+    assert [f["id"] for f in client.get("/api/library/folders").json()] == ["music"]
+    # Quitarla no toca los archivos
+    assert (host / "Volumes" / "Disco" / "Musica" / "Techno" / "buena.flac").is_file()
+
+
+def test_add_folder_rejects_bad_paths(make_client, host_settings, client):
+    host_client = make_client(app_settings=host_settings)
+
+    for bad_path in ("/etc", "/Users/ana/.ssh", "relativa"):
+        assert host_client.post("/api/library/folders", json={"host_path": bad_path}).status_code == 400
+    assert host_client.post("/api/library/folders",
+                            json={"host_path": "/Volumes/No-existe"}).status_code == 404
+    assert host_client.post("/api/library/folders",
+                            json={"host_path": "/Volumes/Disco/Musica/suelta.mp3"}).status_code == 404
+    assert client.post("/api/library/folders", json={"host_path": "/Volumes"}).status_code == 503
+
+
+def test_folder_becomes_unavailable_when_its_directory_disappears(make_client, host_settings, host):
+    client = make_client(app_settings=host_settings)
+    other = host / "Volumes" / "Otro"
+    folder = client.post("/api/library/folders", json={"host_path": "/Volumes/Otro"}).json()
+
+    other.rmdir()   # como desconectar el disco
+
+    listed = {f["id"]: f for f in client.get("/api/library/folders").json()}
+    assert listed[folder["id"]]["available"] is False
+    assert client.get("/api/library", params={"folder_id": folder["id"]}).status_code == 404
+    assert client.post("/api/jobs", json={"folder_id": folder["id"]}).status_code == 404
+
+
+def test_folders_survive_restart(make_client, host_settings):
+    first = make_client(app_settings=host_settings)
+    folder = first.post("/api/library/folders", json={"host_path": "/Volumes/Disco"}).json()
+
+    second = make_client(app_settings=host_settings)
+
+    assert folder["id"] in [f["id"] for f in second.get("/api/library/folders").json()]
+
+
+def test_browse_added_folder(make_client, host_settings):
+    client = make_client(app_settings=host_settings)
+    folder = client.post("/api/library/folders", json={"host_path": "/Volumes/Disco/Musica"}).json()
+
+    body = client.get("/api/library", params={"folder_id": folder["id"]}).json()
+    assert body["path"] == "" and body["parent"] is None
+    assert body["directories"] == [{"name": "Techno", "path": "Techno"}]
+
+    assert client.get("/api/library", params={"folder_id": folder["id"], "path": "../.."}).status_code == 400
+    assert client.get("/api/library", params={"folder_id": "no-existe"}).status_code == 404
+
+
+def test_job_on_added_folder_analyzes_in_place(make_client, host_settings):
+    client = make_client(app_settings=host_settings)
+    folder = client.post("/api/library/folders", json={"host_path": "/Volumes/Disco/Musica"}).json()
+
+    response = client.post("/api/jobs", json={"folder_id": folder["id"], "path": "Techno",
+                                              "formats": ["flac"]})
+    assert response.status_code == 201
+    job = wait_for_job(client, response.json()["id"])
+
+    assert job["status"] == "completed"
+    assert job["counts"]["fake"] == 1 and job["counts"]["legitimate"] == 1
+    assert job["params"]["host_path"] == "/Volumes/Disco/Musica/Techno"
+    assert job["params"]["folder_id"] == folder["id"]
+    results = client.get(f"/api/jobs/{job['id']}/results").json()["items"]
+    assert sorted(r["file_path"] for r in results) == ["Techno/buena.flac", "Techno/fake.flac"]
+
+    # Sin copias: en el directorio de datos no hay ningún archivo de audio
+    audio_in_data = [p for p in host_settings.data_dir.rglob("*") if p.suffix in (".flac", ".mp3", ".wav")]
+    assert audio_in_data == []
+
+    # Quitar la carpeta no borra el trabajo ni su ruta del host
+    client.delete(f"/api/library/folders/{folder['id']}")
+    kept = client.get(f"/api/jobs/{job['id']}").json()
+    assert kept["params"]["host_path"] == "/Volumes/Disco/Musica/Techno"
+    assert client.get(f"/api/jobs/{job['id']}/results").json()["total"] == 2
+
+
+def test_job_rejects_unknown_folder(client):
+    assert client.post("/api/jobs", json={"folder_id": "no-existe"}).status_code == 404
+    assert client.get("/api/jobs").json()["total"] == 0
+
+
+def test_openapi_documents_folder_endpoints(client):
+    paths = client.get("/openapi.json").json()["paths"]
+
+    assert paths["/api/host"]["get"]["summary"] == "Explorar las carpetas del host"
+    assert "post" in paths["/api/library/folders"] and "get" in paths["/api/library/folders"]
+    assert paths["/api/library/folders/{folder_id}"]["delete"]["summary"] == \
+        "Quitar una carpeta de la biblioteca"
+
 
 def test_library_job_full_cycle(client):
     response = client.post("/api/jobs", json={"path": "Albums", "recursive": True})
@@ -140,6 +307,35 @@ def test_upload_sanitizes_file_names(client):
 
     results = client.get(f"/api/jobs/{job_id}/results").json()["items"]
     assert results[0]["file_name"] == "evil.flac"
+    assert results[0]["file_path"] == "evil.flac"
+
+
+def test_upload_folder_keeps_relative_paths(client, settings):
+    # Al subir una carpeta, el navegador manda la ruta relativa como nombre
+    names = ["Disco/CD1/01.flac", "Disco/CD2/01.flac", "Disco\\portada\\..\\02.mp3"]
+    job_id = client.post("/api/jobs/upload", files=_files(*names)).json()["id"]
+    job = wait_for_job(client, job_id)
+
+    assert job["status"] == "completed"
+    results = client.get(f"/api/jobs/{job_id}/results").json()["items"]
+    assert sorted(r["file_path"] for r in results) == [
+        "Disco/CD1/01.flac", "Disco/CD2/01.flac", "Disco/portada/02.mp3"]
+    assert {r["file_name"] for r in results} == {"01.flac", "02.mp3"}
+
+
+def test_upload_folder_never_writes_outside_upload_dir(make_client, settings):
+    written = []
+
+    def record_path(path, display_path=None):
+        written.append(path)
+        return quick_analyze(path, display_path)
+
+    client = make_client(analyze=record_path)
+    job_id = client.post("/api/jobs/upload", files=_files("../../fuera/evil.flac", "a/b/c.wav")).json()["id"]
+    wait_for_job(client, job_id)
+
+    # Los archivos se guardan planos dentro de la carpeta de la subida
+    assert [path.parent for path in written] == [settings.uploads_dir / job_id] * 2
 
 
 def test_upload_rejects_unsupported_format(client, settings):

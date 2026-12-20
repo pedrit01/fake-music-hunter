@@ -6,7 +6,7 @@ import asyncio
 import io
 import json
 import shutil
-from pathlib import Path, PurePath
+from pathlib import Path, PurePosixPath
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
@@ -44,16 +44,24 @@ async def create_library_job(
     store: JobStore = Depends(get_store),
     manager: JobManager = Depends(get_manager),
 ) -> dict:
-    folder = resolve_library_folder(settings, request.path)
+    resolved = resolve_library_folder(settings, store, request.folder_id, request.path)
     formats = _normalize_formats(request.formats)
-    library_root = settings.library_root
+    root = resolved.root
 
+    # Los archivos se analizan en su sitio; las rutas que se muestran son
+    # relativas a la carpeta de la biblioteca
     def list_files():
-        for path in iter_library_files(library_root, folder, request.recursive, formats):
-            yield FileToAnalyze(path=path, display_path=relative_to_library(library_root, path))
+        for path in iter_library_files(root, resolved.folder, request.recursive, formats):
+            yield FileToAnalyze(path=path, display_path=relative_to_library(root, path))
 
-    params = {"path": relative_to_library(library_root, folder),
+    params = {"path": relative_to_library(root, resolved.folder),
               "recursive": request.recursive, "formats": formats}
+    # En las carpetas añadidas guardamos también la ruta del host, para
+    # mostrarla aunque luego se quite la carpeta. Los trabajos sobre /music
+    # conservan los mismos parámetros que antes.
+    if resolved.host_path is not None:
+        params["folder_id"] = request.folder_id
+        params["host_path"] = resolved.host_path
     job = store.create_job(SOURCE_LIBRARY, params)
     manager.start(job["id"], list_files)
     return job
@@ -66,10 +74,11 @@ async def create_upload_job(
     store: JobStore = Depends(get_store),
     manager: JobManager = Depends(get_manager),
 ) -> dict:
-    # Validamos todas las extensiones antes de escribir nada en disco
+    # Validamos todas las extensiones antes de escribir nada en disco.
+    # Al subir una carpeta, el nombre trae su ruta relativa ("Disco/01.flac").
     names = [_safe_upload_name(upload.filename) for upload in files]
     for name in names:
-        if Path(name).suffix.lower() not in SUPPORTED_FORMATS:
+        if PurePosixPath(name).suffix.lower() not in SUPPORTED_FORMATS:
             allowed = ", ".join(SUPPORTED_FORMATS)
             raise HTTPException(status_code=400,
                                 detail=f"Formato no soportado: {name}. Formatos admitidos: {allowed}")
@@ -81,8 +90,9 @@ async def create_upload_job(
     to_analyze = []
     try:
         for index, (upload, name) in enumerate(zip(files, names)):
-            # El prefijo evita colisiones si dos archivos se llaman igual
-            destination = upload_dir / f"{index:04d}_{name}"
+            # En disco solo va el nombre, sin carpetas; el prefijo evita
+            # colisiones si dos archivos se llaman igual
+            destination = upload_dir / f"{index:04d}_{PurePosixPath(name).name}"
             await _save_upload(upload, destination, name, settings.max_upload_bytes)
             to_analyze.append(FileToAnalyze(path=destination, display_path=name))
     except BaseException:
@@ -215,11 +225,17 @@ def _normalize_formats(formats: list[str]) -> list[str]:
 
 
 def _safe_upload_name(filename: Optional[str]) -> str:
-    """Se queda solo con el nombre, sin carpetas (evita escribir fuera de la subida)."""
-    name = PurePath((filename or "").replace("\\", "/")).name.strip()
-    if not name or name in (".", ".."):
+    """Nombre que se mostrará al usuario, con la ruta relativa si sube una carpeta.
+
+    Descarta las partes vacías, '.' y '..', así que el resultado siempre es una
+    ruta relativa limpia ("Disco/01.flac"). Solo sirve para mostrarla: en disco
+    se guarda únicamente el nombre del archivo.
+    """
+    parts = [part.strip() for part in (filename or "").replace("\\", "/").split("/")]
+    parts = [part for part in parts if part not in ("", ".", "..")]
+    if not parts:
         raise HTTPException(status_code=400, detail="Archivo sin nombre")
-    return name
+    return "/".join(parts)
 
 
 async def _save_upload(upload: UploadFile, destination: Path, name: str, max_bytes: int) -> None:

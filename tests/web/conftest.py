@@ -30,8 +30,36 @@ def library(tmp_path):
 
 
 @pytest.fixture
+def host(tmp_path):
+    """Zonas del host falsas, montadas como en el compose: /host/Volumes y /host/Users/ana."""
+    root = tmp_path / "host"
+    techno = root / "Volumes" / "Disco" / "Musica" / "Techno"
+    techno.mkdir(parents=True)
+    (techno / "buena.flac").write_bytes(b"x")
+    (techno / "fake.flac").write_bytes(b"x")
+    (root / "Volumes" / "Disco" / "Musica" / "suelta.mp3").write_bytes(b"x")
+    (root / "Volumes" / "Otro").mkdir()
+    # Como "Macintosh HD" en macOS: un enlace a la raíz del sistema
+    (root / "Volumes" / "Macintosh HD").symlink_to("/")
+
+    home = root / "Users" / "ana"
+    for folder in ("Downloads", "Library", "Applications", ".ssh"):
+        (home / folder).mkdir(parents=True)
+    (home / "Downloads" / "descarga.wav").write_bytes(b"x")
+    (home / ".ssh" / "secreto.flac").write_bytes(b"x")
+    return root
+
+
+@pytest.fixture
 def settings(tmp_path, library):
-    return Settings(library_root=library, data_dir=tmp_path / "data", workers=2, max_upload_mb=1)
+    # Sin zonas del host salvo que el test las pida con host_settings
+    return Settings(library_root=library, host_root=tmp_path / "sin-host", data_dir=tmp_path / "data",
+                    workers=2, max_upload_mb=1)
+
+
+@pytest.fixture
+def host_settings(settings, host):
+    return settings.model_copy(update={"host_root": host})
 
 
 @pytest.fixture

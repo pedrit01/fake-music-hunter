@@ -10,7 +10,9 @@ from pydantic import BaseModel, Field
 class Health(BaseModel):
     status: str
     version: str
-    library_available: bool
+    library_available: bool = Field(
+        description="Hay alguna carpeta de la biblioteca disponible o zonas del host para añadirlas")
+    host_browsing_available: bool = Field(description="Hay zonas del host montadas que se pueden explorar")
     max_upload_mb: float
 
 
@@ -26,8 +28,29 @@ class LibraryFolder(BaseModel):
     audio_files: dict[str, int] = Field(description="Archivos de audio en esta carpeta, por formato")
 
 
+class HostFolder(BaseModel):
+    path: str = Field(description="Ruta en el host, p. ej. /Volumes/Disco/Musica ('' es la lista de zonas)")
+    parent: Optional[str] = Field(description="Ruta del host de la carpeta padre ('' son las zonas; "
+                                              "null en la lista de zonas)")
+    directories: list[LibraryDirectory] = Field(description="Subcarpetas, con su ruta del host")
+    audio_files: dict[str, int] = Field(description="Archivos de audio en esta carpeta, por formato")
+
+
+class LibraryFolderEntry(BaseModel):
+    id: str = Field(description="Identificador; 'music' es el montaje fijo /music")
+    name: str = Field(description="Nombre visible (último componente de la ruta)")
+    host_path: Optional[str] = Field(description="Ruta en el host; null en la carpeta fija /music")
+    available: bool = Field(description="Falso si la carpeta no existe ahora, p. ej. con el disco desconectado")
+    fixed: bool = Field(description="Verdadero en la carpeta /music, que no se puede quitar")
+
+
+class AddFolderRequest(BaseModel):
+    host_path: str = Field(description="Ruta del host de la carpeta, p. ej. /Volumes/Disco/Musica")
+
+
 class LibraryJobRequest(BaseModel):
-    path: str = Field(default="", description="Carpeta relativa a la raíz de la biblioteca")
+    folder_id: str = Field(default="music", description="Carpeta de la biblioteca; por defecto /music")
+    path: str = Field(default="", description="Subcarpeta relativa a la carpeta de la biblioteca")
     recursive: bool = True
     formats: list[str] = Field(default_factory=list, description="Vacío = todos (mp3, flac, wav)")
 

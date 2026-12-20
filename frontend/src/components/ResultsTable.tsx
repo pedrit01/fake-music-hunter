@@ -1,15 +1,18 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
 
 import { api } from "../api/client";
 import {
   CLASSIFICATIONS, PROBLEM_CLASSIFICATIONS,
   type AnalysisResult, type Classification, type ResultSortKey, type SortOrder,
 } from "../api/types";
-import { CLASSIFICATION_LABELS, formatBitrate, formatBytes, formatNumber } from "../format";
+import { CLASSIFICATION_LABELS, formatBitrate, formatBytes, formatCount, formatNumber } from "../format";
 import { ClassificationBadge } from "./Badges";
+import { Icon } from "./Icon";
 
 const PAGE_SIZE = 50;
+// aria-description aún no está en los tipos de React
+const SORTABLE_DESCRIPTION = { "aria-description": "Ordenable" } as Record<string, string>;
 const SEARCH_DELAY_MS = 300;
 
 // Valor del desplegable de clasificación que equivale a "Solo problemas"
@@ -44,6 +47,9 @@ export function ResultsTable({ jobId, classification, onClassificationChange }: 
   const [offset, setOffset] = useState(0);
   const [sort, setSort] = useState<{ key: ResultSortKey; order: SortOrder }>({ key: "severity", order: "asc" });
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Mensaje para lectores de pantalla al cambiar el orden
+  const [sortMessage, setSortMessage] = useState("");
+  const captionId = useId();
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), SEARCH_DELAY_MS);
@@ -72,17 +78,18 @@ export function ResultsTable({ jobId, classification, onClassificationChange }: 
   const rows = results.data?.items ?? [];
   const total = results.data?.total ?? 0;
 
-  const toggleSort = (key: ResultSortKey) =>
-    setSort((current) => ({
-      key,
-      order: current.key === key && current.order === "asc" ? "desc" : "asc",
-    }));
+  const toggleSort = (column: (typeof COLUMNS)[number]) => {
+    const order = sort.key === column.key && sort.order === "asc" ? "desc" : "asc";
+    setSort({ key: column.key, order });
+    setSortMessage(`Ordenado por ${column.label}, ${order === "asc" ? "ascendente" : "descendente"}`);
+  };
 
   return (
     <div className="card">
       <div className="row" style={{ marginBottom: 12 }}>
         <h2 style={{ margin: 0 }}>Resultados</h2>
-        <span className="muted small" aria-live="polite">{total} {total === 1 ? "archivo" : "archivos"}</span>
+        {/* Sin aria-live: durante un análisis cambiaría con cada archivo */}
+        <span className="muted small">{formatCount(total)} {total === 1 ? "archivo" : "archivos"}</span>
         <span className="spacer" />
         <select aria-label="Filtrar por clasificación" value={classificationToOption(classification)}
           onChange={(e) => onClassificationChange(optionToClassification(e.target.value))}>
@@ -102,16 +109,21 @@ export function ResultsTable({ jobId, classification, onClassificationChange }: 
 
       {results.isError && <div className="notice notice-error">{results.error.message}</div>}
 
-      <div className="table-wrap">
+      <p className="visually-hidden" role="status">{sortMessage}</p>
+
+      {/* Región con foco para poder desplazar la tabla con el teclado */}
+      <div className="table-wrap" role="region" aria-labelledby={captionId} tabIndex={0}>
         <table>
+          <caption id={captionId} className="visually-hidden">Resultados del análisis</caption>
           <thead>
             <tr>
               {COLUMNS.map((column) => (
-                <th key={column.key}
+                <th key={column.key} scope="col"
                   className={[column.hideOnMobile && "hide-mobile", column.numeric && "number"].filter(Boolean).join(" ")}
-                  aria-sort={sort.key === column.key ? (sort.order === "asc" ? "ascending" : "descending") : "none"}>
-                  <button onClick={() => toggleSort(column.key)}>
-                    {column.label} {sort.key === column.key ? (sort.order === "asc" ? "▲" : "▼") : ""}
+                  // aria-sort solo en la columna ordenada; en las demás no se pone
+                  aria-sort={sort.key === column.key ? (sort.order === "asc" ? "ascending" : "descending") : undefined}>
+                  <button type="button" {...SORTABLE_DESCRIPTION} onClick={() => toggleSort(column)}>
+                    {column.label} <span className="sort-icon"><Icon name="chevron-up" /></span>
                   </button>
                 </th>
               ))}
@@ -126,7 +138,7 @@ export function ResultsTable({ jobId, classification, onClassificationChange }: 
                 <Fragment key={result.file_path}>
                   {/* Toda la fila responde al ratón; el botón da el acceso con teclado */}
                   <tr className="clickable" onClick={toggleDetail}>
-                    <td className="file-name">
+                    <th scope="row" className="file-name">
                       <button type="button" className="row-toggle" aria-expanded={isExpanded} aria-controls={detailId}
                         onClick={(event) => {
                           // Sin esto, el clic llegaría también a la fila y el detalle se alternaría dos veces
@@ -136,7 +148,7 @@ export function ResultsTable({ jobId, classification, onClassificationChange }: 
                         {result.file_name}
                       </button>
                       <div className="small muted result-reason">{result.reason}</div>
-                    </td>
+                    </th>
                     <td>
                       <ClassificationBadge value={result.classification} />
                       {/* En móvil, la frecuencia de corte sustituye a las columnas ocultas */}

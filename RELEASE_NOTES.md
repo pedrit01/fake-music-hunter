@@ -1,84 +1,81 @@
-## 🎵 Fake Music Hunter 2.1.0 - Docker e interfaz web
+## 🎵 Fake Music Hunter 2.2.0 - Carpetas de la biblioteca desde la web
 
-Esta versión añade una **interfaz web** y una **API** empaquetadas en una imagen Docker. La CLI sigue funcionando igual.
+Ahora puedes elegir desde la web las carpetas de música de tus discos y de tu carpeta de usuario, y analizarlas en su sitio, sin copiarlas ni subirlas. También se pueden subir carpetas enteras, y la interfaz se ha modernizado y es más accesible. La CLI no cambia.
 
 ### 🚀 Cómo usarla
 
-**Docker (interfaz web)**, con la imagen publicada en GitHub Container Registry para amd64 y arm64:
+**Docker (interfaz web)**, con la imagen publicada en GitHub Container Registry para amd64 y arm64. Monta en solo lectura las zonas que quieras poder explorar, bajo `/host` y con la misma ruta:
 
 ```bash
 docker run -d --name fake-music-hunter -p 127.0.0.1:8000:8000 \
-  -v "/ruta/a/tu/musica":/music:ro -v fmh-data:/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.1.0
+  -v /Volumes:/host/Volumes:ro -v "$HOME":"/host$HOME":ro \
+  -v fmh-data:/data \
+  ghcr.io/pedrit01/fake-music-hunter:2.2.0
 ```
 
-Abre `http://localhost:8000`. Con `docker compose`, o para construir la imagen tú mismo, clona el repositorio en esta versión:
+Abre `http://localhost:8000` y, en la pestaña **Biblioteca**, pulsa **Añadir carpeta**. En Linux, cambia `/Volumes` por la carpeta de tus discos (`/media` o `/mnt`).
+
+Con `docker compose`, o para construir la imagen tú mismo, clona el repositorio en esta versión. El compose ya monta tus discos y tu carpeta de usuario:
 
 ```bash
-git clone --branch Version-2.1.0 https://github.com/pedrit01/fake-music-hunter.git
+git clone --branch Version-2.2.0 https://github.com/pedrit01/fake-music-hunter.git
 cd fake-music-hunter
-MUSIC_DIR="/ruta/a/tu/musica" docker compose up -d
+docker compose up -d
 ```
 
-**CLI desde el código fuente:** sigue las instrucciones del [README](https://github.com/pedrit01/fake-music-hunter#instalación).
+**Si vienes de la 2.1.0:** tu montaje en `/music` sigue funcionando y aparece como carpeta fija (con compose, `MUSIC_DIR=/ruta docker compose up -d`). El historial se conserva.
+
+> ⚠️ La aplicación no tiene autenticación y, con estos montajes, quien abra la web puede ver los nombres de las carpetas montadas (nunca modificarlas). Publica el puerto solo en `127.0.0.1`, como en los ejemplos.
+
+**CLI desde el código fuente:** sigue las instrucciones del [README](https://github.com/pedrit01/fake-music-hunter#-desarrollo).
 
 ---
 
 ### 🚀 Nuevas Características
 
-#### Interfaz Web
-- 🌐 **Aplicación web** (React + TypeScript) servida por el propio servicio en `http://localhost:8000`
-- 📁 **Análisis de la biblioteca**: navegador de carpetas con recuento por formato, opción recursiva y filtro de formatos
-- ⬆️ **Subida de archivos**: arrastrar y soltar, validación de formato y tamaño antes de subir y barra de progreso
-- ⏱️ **Progreso en tiempo real** (Server-Sent Events, con consulta periódica si la conexión falla) y cancelación conservando los resultados parciales
-- 📊 **Resultados**: resumen por clasificación, tabla con filtros, búsqueda, ordenación, paginación y detalle de todas las métricas
-- 💾 Descarga de reportes **CSV y JSON** con el mismo formato que la CLI
-- 🕘 **Historial** de análisis, aviso de conexión perdida, modo claro/oscuro y diseño adaptado a móvil
+#### Carpetas de la biblioteca desde la web
+- 📂 **Añadir carpeta**: un explorador de tus discos y tu carpeta de usuario, con las rutas reales del Mac (`/Volumes/Disco/Musica`), y un campo **"Pegar ruta"** para la ruta copiada del Finder (⌥⌘C)
+- Las carpetas se analizan **en su sitio**, sin copiarlas ni subirlas, y siempre en solo lectura
+- La lista de carpetas se guarda en SQLite y sobrevive a reinicios. **Quitar** una carpeta no borra archivos ni análisis, y el historial conserva su ruta
+- Las carpetas de un disco desconectado aparecen como **"No disponible"** y vuelven solas al reconectarlo, sin reiniciar el contenedor
+- Las carpetas ocultas (`.ssh`, `.config`…) y `Library`/`Applications` de la carpeta de usuario no se muestran ni se pueden añadir. Las ocultas se rechazan también al navegar por la biblioteca
+- Si el contenedor no tiene nada montado, la web muestra las líneas exactas que hay que añadir al `docker-compose.yml`
 
-#### Mejoras de la interfaz (revisión UI/UX)
-- 🔝 **Problemas primero**: los resultados se ordenan por gravedad (Fake → Sospechoso → Error → Legítimo) y el filtro gana la opción **"Solo problemas"**
-- ↕️ La ordenación por columnas se resuelve en el servidor, así que se aplica a todos los resultados y no solo a la página visible
-- 🏷️ **Título de la pestaña** con el progreso del análisis en curso (`45 % · Analizando…`) y su estado al terminar
-- ⌨️ **Accesibilidad**: detalle de cada resultado operable con teclado, formatos agrupados bajo "Formatos", zonas de toque de al menos 24 px, barras de progreso etiquetadas y respeto a "reducir movimiento"
-- 📱 **Móvil**: cada resultado en una fila compacta con la frecuencia de corte; el motivo pasa al detalle desplegable
-- ✨ **Pulido visual**: iconos SVG propios en lugar de emojis, cifras alineadas a la derecha y de ancho fijo, y tarjetas del resumen con 0 atenuadas
+#### Subida de carpetas
+- 📁 **"Elegir carpeta"** y arrastrar una carpeta a la zona de subida recorren todas sus subcarpetas. Lo que no es audio (portadas, `.cue`, `.log`) y los ocultos de macOS (`.DS_Store`, `._*`) se ignoran y solo se cuentan
+- Los resultados muestran la ruta relativa dentro de la carpeta (`Disco/CD1/01.flac`), y el historial describe la subida como `Subida de la carpeta "Disco" (12 archivos)`
+- La lista de archivos muestra el total y su tamaño y evita duplicados. Una subida admite hasta 1000 archivos; para colecciones mayores, la web remite a la pestaña "Biblioteca"
 
-#### API HTTP (FastAPI)
-- Trabajos de análisis en segundo plano sobre un pool de procesos, con concurrencia limitada (`FMH_WORKERS`)
-- Persistencia en SQLite: el historial sobrevive a reinicios y los trabajos interrumpidos se marcan como fallidos
-- Rutas confinadas a la biblioteca (`..`, rutas absolutas y enlaces simbólicos que salen de ella se rechazan)
-- Limpieza automática de subidas y de trabajos antiguos (`FMH_RETENTION_DAYS`)
-- Configuración con variables `FMH_*` y documentación OpenAPI en `/docs`
-- `GET /api/jobs/{id}/results` admite varias clasificaciones a la vez (`classification=fake&classification=suspicious`) y ordenación en el servidor con `sort` (`severity`, `file_name`, `format`, `bitrate`, `cutoff_frequency`, `spectral_presence`) y `order` (`asc`/`desc`). Los valores no admitidos devuelven 422
+#### Interfaz
+- 🎨 **Modo claro y oscuro** con `light-dark()` y `color-scheme`, de modo que los controles nativos también cambian de tema
+- ⏱️ Barras de progreso nativas (`<progress>`), con estado indeterminado mientras no se sabe cuánto falta y un único anuncio al terminar el análisis, en lugar de uno por archivo
+- 📊 Tablas con cabecera fija, ordenación accesible (el lector de pantalla anuncia el nuevo orden) y adaptación al ancho con container queries
+- ⌨️ Pestañas navegables con las flechas del teclado (`focusgroup`, con un polyfill que solo se carga en los navegadores que no lo soportan)
+- ♿ **Accesibilidad en la biblioteca**: al navegar entre carpetas, el foco pasa a la carpeta actual en vez de perderse. Los errores de "Pegar ruta", "Añadir esta carpeta", "Analizar" y "Quitar" se anuncian sin perder el foco, y las migas de pan son una lista ordenada con separadores que el lector de pantalla no lee
+- La interfaz ya no reintenta los errores 4xx de la API, así que se muestran al momento
 
-#### Docker
-- 🐳 **Imagen única** con web, API y CLI: build multi-stage, usuario sin privilegios (UID 1000) y healthcheck
-- `docker-compose.yml` de ejemplo: música en solo lectura, historial en `./data` y puerto solo en `127.0.0.1`
-- Modo CLI dentro del contenedor: `docker run … fake-music-hunter cli -p /music -o /data/reporte.csv`
-- Imagen publicada en **GitHub Container Registry** (`ghcr.io/pedrit01/fake-music-hunter:2.1.0`) para **linux/amd64 y linux/arm64**; también se puede construir desde el repositorio
-- Imagen de desarrollo (`docker/dev.Dockerfile`) para ejecutar tests y CLI sin instalar nada en el equipo
+#### API HTTP
+- Nuevos endpoints: `GET /api/host` (explorar las zonas del host), `GET/POST /api/library/folders` y `DELETE /api/library/folders/{id}`
+- `GET /api/library` y `POST /api/jobs` aceptan `folder_id` (por defecto `music`, así que los clientes actuales siguen funcionando). Los trabajos sobre carpetas añadidas guardan `host_path` en `params`
+- `GET /api/health` añade `host_browsing_available`, y `library_available` pasa a ser verdadero si hay alguna carpeta disponible o zonas del host desde las que añadirlas
+- Nueva variable `FMH_HOST_ROOT` (por defecto `/host`)
 
-### 🔧 Refactorización
+### ⚠️ Cambios en el despliegue
 
-- Nuevo núcleo `src/core` compartido por la CLI y la web (`analyze_file`, `AnalysisResult`, exportadores CSV/JSON), de modo que ambas clasifican exactamente igual
-- El analizador usa `logging` en lugar de `print`
-- Versión única (`2.1.0`) con la opción `--version` en la CLI
-- Eliminada la dependencia `pandas`, que no se usaba
-- Dependencias separadas en `requirements.txt` (CLI), `requirements-web.txt` y `requirements-dev.txt`
+- `docker-compose.yml` monta por defecto `/Volumes` (o `FMH_DISKS_DIR`) y tu carpeta de usuario en solo lectura bajo `/host`. **`MUSIC_DIR` deja de ser obligatoria**: si la defines, se sigue montando en `/music` y aparece como carpeta fija
+- La imagen ya no crea `/music`: sin montaje, la carpeta fija no aparece
+- En Linux, indica dónde están los discos con `FMH_DISKS_DIR=/media docker compose up -d`
 
 ### 🐛 Correcciones de Bugs
 
-- ✅ **Export CSV + JSON**: exportar el CSV convertía el bitrate a kbps en los propios resultados, así que el JSON exportado a continuación salía con el bitrate equivocado. Ahora los exportadores trabajan sobre copias
-- ✅ El CSV incluye la columna `spectral_presence`
+- ✅ Contraste insuficiente de los botones en modo oscuro
 
 ### 🧪 Tests
 
-- 62 tests: servicio de análisis con audio sintético generado en el momento, exportadores y API web (rutas, subidas, ciclo de vida de trabajos, cancelación, limpieza, filtros y ordenación de resultados)
-- Verificado con una biblioteca real de 82 archivos (MP3, FLAC y WAV): la web y la CLI coinciden al 100 %
+- 95 tests (62 en la 2.1.0): rutas del host y confinamiento (`..`, rutas relativas, carpetas ocultas, enlaces simbólicos que salen de la zona), carpetas de la biblioteca, exploración del host y subida de carpetas
+- Verificado con Playwright contra el `docker compose` real: añadir una carpeta de un disco externo, analizarla en su sitio sin copiar audio a `./data`, quitarla conservando el historial, y el foco y los anuncios de la pestaña "Biblioteca"
 
 ### 📚 Documentación
 
-- README: secciones de Docker (imagen de GHCR, descarga del repositorio, arranque y actualización) y API web
-- Licencia MIT (`LICENSE`)
-- `frontend/README.md`: desarrollo de la interfaz con Docker
-- Workflow de GitHub Actions (tests, build web y build multi-arch), de momento con arranque manual
+- README reescrito para Docker y la web: inicio rápido con la imagen de GHCR, diagrama de arquitectura y la nueva sección "Añadir tus carpetas desde la web", con su aviso de seguridad y la nota para Linux
+- Guía de contribución actualizada a la arquitectura actual y al desarrollo solo con Docker

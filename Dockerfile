@@ -39,8 +39,9 @@ COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
 # Usuario sin privilegios. /data debe existir y ser suyo para que el volumen
 # con nombre herede los permisos; con bind mounts se ajusta con --user.
+# /music no se crea: solo existe si se monta, y si no, la web no la muestra.
 RUN useradd --uid 1000 --create-home app \
-    && mkdir -p /data /music \
+    && mkdir -p /data \
     && chown app:app /data \
     && chmod +x /usr/local/bin/entrypoint.sh
 

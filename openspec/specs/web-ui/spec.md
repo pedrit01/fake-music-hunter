@@ -14,18 +14,18 @@ La interfaz web SHALL servirse desde el mismo servicio y puerto que la API, sin 
 - **THEN** se carga la interfaz web, y las rutas internas de la SPA siguen funcionando al recargar la página
 
 ### Requirement: Lanzar análisis de la biblioteca
-La interfaz SHALL permitir navegar por las carpetas de la biblioteca montada, elegir una y lanzar su análisis con las opciones de recursividad y formatos.
+La interfaz SHALL mostrar las carpetas de la biblioteca y permitir navegar por cualquiera de ellas, elegir una subcarpeta y lanzar su análisis con las opciones de recursividad y formatos.
 
 #### Scenario: Escaneo desde el navegador de carpetas
-- **WHEN** el usuario navega a una carpeta, marca "recursivo" y "FLAC" y pulsa analizar
+- **WHEN** el usuario abre una carpeta de la biblioteca, navega a una subcarpeta, marca "recursivo" y "FLAC" y pulsa analizar
 - **THEN** se crea el trabajo y la interfaz muestra su vista de progreso
 
 #### Scenario: Sin biblioteca montada
-- **WHEN** el servicio no tiene biblioteca configurada
-- **THEN** la sección de biblioteca muestra un aviso explicativo y la subida de archivos sigue disponible
+- **WHEN** el servicio no tiene carpetas en la biblioteca ni zonas del host montadas
+- **THEN** la sección de biblioteca muestra un aviso que explica cómo montar los discos en el contenedor, y la subida de archivos sigue disponible
 
 ### Requirement: Subir archivos para analizar
-La interfaz SHALL permitir seleccionar o arrastrar uno o varios archivos de audio, mostrar el progreso de la subida y crear el trabajo cuando esta termine.
+La interfaz SHALL permitir seleccionar o arrastrar uno o varios archivos de audio, o una carpeta entera, mostrar el progreso de la subida y crear el trabajo cuando esta termine. Al elegir o arrastrar una carpeta, la interfaz SHALL incluir los archivos de audio de todas sus subcarpetas e ignorar los que no son audio y los ocultos, indicando cuántos se han ignorado.
 
 #### Scenario: Arrastrar y soltar
 - **WHEN** el usuario arrastra dos archivos MP3 a la zona de subida
@@ -34,6 +34,14 @@ La interfaz SHALL permitir seleccionar o arrastrar uno o varios archivos de audi
 #### Scenario: Archivo rechazado
 - **WHEN** el usuario intenta subir un formato no soportado o un archivo demasiado grande
 - **THEN** la interfaz muestra un mensaje de error claro y no lanza el trabajo con ese archivo
+
+#### Scenario: Elegir una carpeta
+- **WHEN** el usuario pulsa "Elegir carpeta" y elige una carpeta con dos discos en subcarpetas, una portada `.jpg` y un `.cue`
+- **THEN** la lista contiene solo los archivos de audio de ambos discos, con su ruta relativa, e indica que se han ignorado 2 archivos
+
+#### Scenario: Demasiados archivos
+- **WHEN** la selección supera los 1000 archivos de audio
+- **THEN** la interfaz no permite lanzar la subida y sugiere usar una carpeta más pequeña o la pestaña "Biblioteca"
 
 ### Requirement: Progreso en vivo
 Mientras un trabajo se ejecuta, la interfaz SHALL mostrar el progreso (procesados/total), el recuento parcial por clasificación y los resultados a medida que llegan, sin que el usuario tenga que recargar.
@@ -166,3 +174,68 @@ Las columnas numéricas de las tablas SHALL alinearse a la derecha con cifras de
 #### Scenario: Clasificación sin resultados
 - **WHEN** un trabajo no tiene ningún resultado con clasificación Error
 - **THEN** la tarjeta "Error 0" aparece atenuada respecto a las que tienen resultados
+
+### Requirement: Contraste y esquema de color
+La interfaz SHALL seguir el esquema claro u oscuro del sistema también en los controles nativos, y el texto SHALL mantener un contraste mínimo de 4,5:1 en ambos esquemas.
+
+#### Scenario: Botón principal en modo oscuro
+- **WHEN** el sistema está en modo oscuro
+- **THEN** el texto del botón principal contrasta al menos 4,5:1 con su fondo
+
+### Requirement: Progreso accesible
+Las barras de progreso SHALL ser elementos `<progress>` con nombre accesible. Mientras no se conozca el total, la barra SHALL mostrarse indeterminada. El fin de un análisis SHALL anunciarse una sola vez a los lectores de pantalla, sin anunciar cada archivo procesado.
+
+#### Scenario: Trabajo preparando la lista
+- **WHEN** un trabajo está en cola preparando la lista de archivos
+- **THEN** la barra de progreso se muestra indeterminada
+
+#### Scenario: Fin del análisis
+- **WHEN** un trabajo pasa a completado
+- **THEN** un lector de pantalla oye "Análisis completado" con el número de archivos
+
+### Requirement: Pestañas operables con teclado
+Las pestañas de origen de los archivos SHALL exponer los roles `tablist`, `tab` y `tabpanel`, cambiar con las flechas del teclado y conservar el estado de cada panel al cambiar de pestaña.
+
+#### Scenario: Cambiar de pestaña con flechas
+- **WHEN** el foco está en la pestaña "Biblioteca" y el usuario pulsa la flecha derecha
+- **THEN** se selecciona "Subir archivos o carpetas" y se muestra su panel
+
+#### Scenario: La selección se conserva
+- **WHEN** el usuario elige una carpeta, cambia a "Biblioteca" y vuelve
+- **THEN** la lista de archivos elegidos sigue ahí
+
+### Requirement: Añadir carpetas desde un explorador
+La interfaz SHALL ofrecer un botón "Añadir carpeta" que abre, en un diálogo modal, un explorador de las zonas del host con las rutas del Mac. Desde él se puede añadir a la biblioteca la carpeta que se está viendo.
+
+#### Scenario: Añadir desde el explorador
+- **WHEN** el usuario pulsa "Añadir carpeta", navega hasta `/Volumes/TRAKTOR_NVME/Musica` y pulsa "Añadir esta carpeta"
+- **THEN** el diálogo se cierra, la carpeta aparece en "Tus carpetas" y queda abierta para analizarla
+
+#### Scenario: Cerrar sin añadir
+- **WHEN** el usuario abre el explorador y pulsa Escape o "Cancelar"
+- **THEN** el diálogo se cierra sin añadir nada y el foco vuelve al botón "Añadir carpeta"
+
+### Requirement: Saltar a una ruta pegada
+El explorador del host SHALL tener un campo donde pegar una ruta del Mac (por ejemplo, copiada con ⌥⌘C en el Finder) para ir directamente a esa carpeta. Si la ruta no está dentro de las zonas montadas o no existe, SHALL mostrar un mensaje claro junto al campo.
+
+#### Scenario: Pegar una ruta válida
+- **WHEN** el usuario pega `/Volumes/TRAKTOR_NVME/Musica/Techno` y pulsa "Ir"
+- **THEN** el explorador muestra esa carpeta
+
+#### Scenario: Ruta no montada
+- **WHEN** el usuario pega una ruta fuera de las zonas montadas
+- **THEN** ve un mensaje que indica que esa ruta no es accesible desde el contenedor y cómo montarla
+
+### Requirement: Quitar carpetas desde la interfaz
+Cada carpeta de "Tus carpetas" que no sea fija SHALL tener una acción para quitarla de la biblioteca. La interfaz SHALL dejar claro que quitarla no borra archivos.
+
+#### Scenario: Quitar una carpeta
+- **WHEN** el usuario pulsa "Quitar" en una carpeta
+- **THEN** la carpeta desaparece de la lista y se muestra un aviso de que sus archivos no se han tocado
+
+### Requirement: Carpetas no disponibles
+La interfaz SHALL mostrar las carpetas cuyo disco no está conectado con el estado "No disponible", sin opción de explorarlas ni analizarlas, pero sí de quitarlas.
+
+#### Scenario: Disco desconectado
+- **WHEN** el disco de una carpeta de la biblioteca está desconectado
+- **THEN** la carpeta aparece como "No disponible", con los botones de explorar y analizar desactivados
