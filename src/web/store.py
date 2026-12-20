@@ -9,9 +9,10 @@ import json
 import sqlite3
 import threading
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Optional, Sequence, Union
+from typing import Any, Iterator, Optional, Sequence, Union
 
 from src.config import CLASS_ERROR, CLASS_FAKE, CLASS_LEGITIMATE, CLASS_SUSPICIOUS
 
@@ -28,6 +29,7 @@ FINISHED_STATUSES = (STATUS_COMPLETED, STATUS_FAILED, STATUS_CANCELLED)
 # Origen de los archivos de un trabajo
 SOURCE_LIBRARY = "library"
 SOURCE_UPLOAD = "upload"
+SOURCE_TRACKLIST = "tracklist"
 
 INTERRUPTED_REASON = "Interrumpido por un reinicio del servicio"
 
@@ -116,6 +118,29 @@ class JobStore:
             self._connection.execute("PRAGMA foreign_keys = ON")
             self._connection.execute("PRAGMA journal_mode = WAL")
             self._connection.executescript(_SCHEMA)
+            self._migrate()
+
+    def _migrate(self) -> None:
+        """Cambios en tablas que ya existen en bases creadas por versiones anteriores.
+
+        CREATE TABLE IF NOT EXISTS no añade columnas a una tabla existente,
+        así que cada columna nueva se añade aquí si falta.
+        """
+        job_columns = {row["name"] for row in self._connection.execute("PRAGMA table_info(jobs)")}
+        if "phase" not in job_columns:
+            # Fase de las búsquedas de listas ("indexing", "matching"…); nula en los análisis
+            self._connection.execute("ALTER TABLE jobs ADD COLUMN phase TEXT")
+
+    @contextmanager
+    def write(self) -> Iterator[sqlite3.Connection]:
+        """Conexión dentro de una transacción, para otros módulos de persistencia."""
+        with self._lock, self._connection:
+            yield self._connection
+
+    @contextmanager
+    def read(self) -> Iterator[sqlite3.Connection]:
+        with self._lock:
+            yield self._connection
 
     def close(self) -> None:
         with self._lock:
@@ -124,7 +149,8 @@ class JobStore:
     # --- Trabajos -------------------------------------------------------
 
     def create_job(self, source: str, params: dict[str, Any],
-                   job_id: Optional[str] = None) -> dict[str, Any]:
+                   job_id: Optional[str] = None,
+                   counts: Optional[dict[str, int]] = None) -> dict[str, Any]:
         """Crea un trabajo en estado 'queued'.
 
         Se puede pasar el id cuando hace falta conocerlo antes (p. ej. para
@@ -136,7 +162,7 @@ class JobStore:
                 "INSERT INTO jobs (id, source, params, status, counts, created_at) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
                 (job_id, source, json.dumps(params), STATUS_QUEUED,
-                 json.dumps(empty_counts()), _now()),
+                 json.dumps(counts if counts is not None else empty_counts()), _now()),
             )
         return self.get_job(job_id)
 
@@ -160,6 +186,21 @@ class JobStore:
                 "UPDATE jobs SET status = ?, total = ? WHERE id = ?",
                 (STATUS_RUNNING, total, job_id),
             )
+
+    def set_phase(self, job_id: str, phase: Optional[str]) -> None:
+        with self._lock, self._connection:
+            self._connection.execute("UPDATE jobs SET phase = ? WHERE id = ?", (phase, job_id))
+
+    def update_progress(self, job_id: str, processed: int, counts: dict[str, int],
+                        total: Optional[int] = None) -> None:
+        """Progreso de un trabajo que no guarda resultados en `results` (búsquedas de listas)."""
+        with self._lock, self._connection:
+            if total is None:
+                self._connection.execute("UPDATE jobs SET processed = ?, counts = ? WHERE id = ?",
+                                         (processed, json.dumps(counts), job_id))
+            else:
+                self._connection.execute("UPDATE jobs SET processed = ?, counts = ?, total = ? WHERE id = ?",
+                                         (processed, json.dumps(counts), total, job_id))
 
     def finish_job(self, job_id: str, status: str, error: Optional[str] = None) -> None:
         with self._lock, self._connection:

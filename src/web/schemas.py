@@ -63,6 +63,8 @@ class Job(BaseModel):
     total: int
     processed: int
     counts: dict[str, int]
+    phase: Optional[str] = Field(default=None, description="Fase de una búsqueda de listas: indexing, "
+                                                           "matching o analyzing; null en el resto")
     error: Optional[str]
     created_at: str
     finished_at: Optional[str]
@@ -80,3 +82,107 @@ class ResultPage(BaseModel):
     total: int
     offset: int
     limit: int
+
+
+# --- Listas de canciones -------------------------------------------------------
+
+class TracklistMapping(BaseModel):
+    """Qué columna es cada dato; los índices empiezan en 0 (columna A)."""
+
+    title: int = Field(ge=0, description="Columna del título")
+    artist: Optional[int] = Field(default=None, ge=0, description="Columna del artista; null si no hay")
+    version: Optional[int] = Field(default=None, ge=0, description="Columna de la versión; null si no hay")
+    title_has_version: bool = Field(default=False,
+                                    description="El título lleva la versión entre paréntesis al final")
+    header_row: Optional[int] = Field(default=None, ge=0,
+                                      description="Fila de la cabecera (0 = primera); null si no hay cabecera")
+
+
+class TracklistMappingChoice(TracklistMapping):
+    """Asignación elegida por el usuario para una hoja concreta."""
+
+    file_name: str
+    sheet_name: Optional[str] = Field(default=None, description="Nombre de la hoja; null en los CSV")
+
+
+class TrackPreview(BaseModel):
+    position: int
+    artist: str
+    title: str
+    version: str
+
+
+class TracklistPreview(BaseModel):
+    file_name: str
+    sheet_name: Optional[str]
+    name: str = Field(description="Nombre de la lista (fila de título, hoja o archivo)")
+    columns: list[str] = Field(description="Nombre de cada columna, en orden")
+    mapping: Optional[TracklistMapping] = Field(description="Asignación usada; null si no se ha detectado")
+    raw_rows: list[list[str]] = Field(description="Primeras filas de la hoja tal cual, para asignar a mano")
+    sample: list[TrackPreview] = Field(description="Primeras canciones con la asignación actual")
+    track_count: int
+    ignored_rows: int = Field(description="Filas sin título que no son canciones")
+    warning: Optional[str]
+
+
+class CopyInfo(BaseModel):
+    """Un archivo de la biblioteca y su último análisis (si lo tiene)."""
+
+    host_path: str = Field(description="Ruta en el Mac")
+    file_name: str
+    format: str
+    analyzed: bool
+    classification: Optional[str] = None
+    reason: Optional[str] = None
+    bitrate: Optional[int] = None
+    cutoff_frequency: Optional[float] = None
+    duration: Optional[float] = None
+
+
+class TrackCandidate(CopyInfo):
+    score: float = Field(description="Puntuación de la coincidencia (0–100)")
+    accepted: bool = Field(description="Se considera una copia de la canción")
+    chosen: bool = Field(description="Es la copia elegida")
+
+
+class Track(BaseModel):
+    list_idx: int
+    position: int
+    artist: str
+    title: str
+    version: str
+    extra: dict[str, str] = Field(description="Columnas de la lista que no son artista, título ni versión")
+    state: str = Field(description="optimal, low_quality, not_found o pending")
+    reason: str
+    confidence: Optional[str] = Field(description="sure, review o null si no hay candidatos")
+    review: bool = Field(description="Dudosa y sin revisar")
+    manual_choice: Optional[str] = Field(description="Ruta elegida a mano, 'none' (ninguna) o null")
+    chosen: Optional[CopyInfo]
+
+
+class TrackDetail(Track):
+    candidates: list[TrackCandidate]
+
+
+class TrackPage(BaseModel):
+    items: list[Track]
+    total: int
+    offset: int
+    limit: int
+
+
+class TracklistSummary(BaseModel):
+    list_idx: int
+    name: str
+    file_name: str
+    sheet_name: Optional[str]
+    ignored_rows: int
+    counts: dict[str, int] = Field(description="Canciones por estado y dudosas sin revisar")
+
+
+class TrackChoice(BaseModel):
+    """Exactamente uno de los tres campos."""
+
+    host_path: Optional[str] = Field(default=None, description="Elegir este candidato")
+    none: bool = Field(default=False, description="Ningún candidato es la canción")
+    auto: bool = Field(default=False, description="Volver a la elección automática")

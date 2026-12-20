@@ -1,6 +1,6 @@
 // Textos y formatos que se muestran al usuario.
 
-import type { Classification, Job, JobStatus } from "./api/types";
+import type { Classification, Job, JobStatus, SearchPhase, TrackState } from "./api/types";
 
 export const CLASSIFICATION_LABELS: Record<Classification, string> = {
   legitimate: "Legítimo",
@@ -15,6 +15,19 @@ export const STATUS_LABELS: Record<JobStatus, string> = {
   completed: "Completado",
   failed: "Fallido",
   cancelled: "Cancelado",
+};
+
+export const TRACK_STATE_LABELS: Record<TrackState, string> = {
+  optimal: "Óptima",
+  low_quality: "Baja calidad",
+  not_found: "No encontrada",
+  pending: "Pendiente",
+};
+
+export const PHASE_LABELS: Record<SearchPhase, string> = {
+  indexing: "Indexando las carpetas",
+  matching: "Buscando las canciones",
+  analyzing: "Analizando",
 };
 
 const dateFormatter = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" });
@@ -55,6 +68,10 @@ export function formatBytes(bytes: number | null): string {
 
 /** Describe de dónde salen los archivos de un trabajo. */
 export function describeSource(job: Job): string {
+  if (job.source === "tracklist") {
+    const lists = job.params.lists ?? [];
+    return lists.length === 1 ? `Lista: ${lists[0]}` : `Listas: ${lists.join(", ")}`;
+  }
   if (job.source === "upload") {
     const files = job.params.files ?? [];
     const count = `${formatCount(files.length)} ${files.length === 1 ? "archivo" : "archivos"}`;
@@ -65,6 +82,18 @@ export function describeSource(job: Job): string {
   if (job.params.host_path) return `Carpeta: ${job.params.host_path}`;
   const path = job.params.path ? job.params.path : "Biblioteca completa";
   return `Carpeta: ${path}`;
+}
+
+/** Duración en minutos y segundos: 5:42 */
+export function formatDuration(seconds: number | null): string {
+  if (seconds === null) return "—";
+  const total = Math.round(seconds);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+}
+
+/** Ruta de la página de un trabajo: las búsquedas de listas tienen la suya. */
+export function jobPath(job: Pick<Job, "id" | "source">): string {
+  return job.source === "tracklist" ? `/listas/${job.id}` : `/jobs/${job.id}`;
 }
 
 /** Carpeta de primer nivel que comparten todos los archivos subidos, si la hay. */

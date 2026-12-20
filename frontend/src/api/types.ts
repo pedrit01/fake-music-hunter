@@ -59,14 +59,26 @@ export interface UploadJobParams {
   files: string[];
 }
 
+export interface TracklistJobParams {
+  /** Nombre de cada lista de la búsqueda. */
+  lists: string[];
+  folders: { folder_id: string; host_path: string }[];
+}
+
 export interface Job {
   id: string;
-  source: "library" | "upload";
-  params: Partial<LibraryJobParams & UploadJobParams>;
+  source: "library" | "upload" | "tracklist";
+  params: Partial<LibraryJobParams & UploadJobParams & TracklistJobParams>;
   status: JobStatus;
   total: number;
   processed: number;
-  counts: Record<Classification, number>;
+  /**
+   * En los análisis, archivos por clasificación. En las búsquedas de listas,
+   * canciones por estado (TrackState) y "review" (dudosas sin revisar).
+   */
+  counts: Record<string, number>;
+  /** Fase de una búsqueda de listas; null en los análisis. */
+  phase?: SearchPhase | null;
   error: string | null;
   created_at: string;
   finished_at: string | null;
@@ -112,3 +124,104 @@ export interface ResultFilters {
   offset?: number;
   limit?: number;
 }
+
+// --- Listas de canciones (src/web/schemas.py) ----------------------------------
+
+export type SearchPhase = "indexing" | "matching" | "analyzing";
+
+export type TrackState = "optimal" | "low_quality" | "not_found" | "pending";
+
+export const TRACK_STATES: TrackState[] = ["optimal", "low_quality", "not_found", "pending"];
+
+/** Qué columna es cada dato; los índices empiezan en 0 (columna A). */
+export interface TracklistMapping {
+  title: number;
+  artist: number | null;
+  version: number | null;
+  title_has_version: boolean;
+  /** Fila de la cabecera (0 = primera); null si la hoja no tiene cabecera. */
+  header_row: number | null;
+}
+
+/** Asignación elegida para una hoja concreta, tal como la recibe la API. */
+export interface TracklistMappingChoice extends TracklistMapping {
+  file_name: string;
+  sheet_name: string | null;
+}
+
+export interface TracklistPreview {
+  file_name: string;
+  /** Nombre de la hoja; null en los CSV. */
+  sheet_name: string | null;
+  name: string;
+  columns: string[];
+  mapping: TracklistMapping | null;
+  raw_rows: string[][];
+  sample: { position: number; artist: string; title: string; version: string }[];
+  track_count: number;
+  ignored_rows: number;
+  warning: string | null;
+}
+
+export interface CopyInfo {
+  /** Ruta en el Mac. */
+  host_path: string;
+  file_name: string;
+  format: string;
+  analyzed: boolean;
+  classification: Classification | null;
+  reason: string | null;
+  bitrate: number | null;
+  cutoff_frequency: number | null;
+  duration: number | null;
+}
+
+export interface TrackCandidate extends CopyInfo {
+  score: number;
+  /** Se considera una copia de la canción. */
+  accepted: boolean;
+  chosen: boolean;
+}
+
+export interface Track {
+  list_idx: number;
+  position: number;
+  artist: string;
+  title: string;
+  version: string;
+  extra: Record<string, string>;
+  state: TrackState;
+  reason: string;
+  confidence: "sure" | "review" | null;
+  /** Dudosa y sin revisar. */
+  review: boolean;
+  /** Ruta elegida a mano, "none" (ninguna) o null (automática). */
+  manual_choice: string | null;
+  chosen: CopyInfo | null;
+}
+
+export interface TrackDetail extends Track {
+  candidates: TrackCandidate[];
+}
+
+export interface TracklistSummary {
+  list_idx: number;
+  name: string;
+  file_name: string;
+  sheet_name: string | null;
+  ignored_rows: number;
+  /** Canciones por estado y "review" (dudosas sin revisar). */
+  counts: Record<TrackState | "review", number>;
+}
+
+export interface TrackFilters {
+  list?: number;
+  state: TrackState[];
+  review?: boolean;
+  offset?: number;
+  limit?: number;
+}
+
+/** Elección de copia: un candidato, ninguno o la automática. */
+export type TrackChoice = { host_path: string } | { none: true } | { auto: true };
+

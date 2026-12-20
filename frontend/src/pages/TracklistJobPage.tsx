@@ -1,0 +1,222 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+
+import { api } from "../api/client";
+import { TRACK_STATES, type Job, type TrackState, type TracklistSummary } from "../api/types";
+import { StatusBadge } from "../components/Badges";
+import { Loading, ProgressBar } from "../components/Progress";
+import { STATE_STYLE, TrackTable } from "../components/TrackTable";
+import { describeSource, formatCount, formatDate, PHASE_LABELS, STATUS_LABELS, TRACK_STATE_LABELS } from "../format";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
+import { isActive, useLiveJob } from "../hooks/useLiveJob";
+
+function phaseText(job: Job): string {
+  if (job.status === "queued") return "En cola";
+  return job.phase ? PHASE_LABELS[job.phase] : STATUS_LABELS[job.status];
+}
+
+/** Título de la pestaña: porcentaje y fase mientras busca, el estado al terminar. */
+function searchTitle(job: Job | undefined): string {
+  if (!job) return "Búsqueda";
+  if (isActive(job)) {
+    const percent = job.total > 0 ? Math.min(99, Math.floor((job.processed / job.total) * 100)) : 0;
+    return `${percent} % · ${phaseText(job)}…`;
+  }
+  return `${STATUS_LABELS[job.status]} · ${describeSource(job)}`;
+}
+
+function finishedMessage(job: Job): string {
+  if (isActive(job)) return "";
+  const optimal = job.counts.optimal ?? 0;
+  return `Búsqueda ${STATUS_LABELS[job.status].toLowerCase()}: ${formatCount(optimal)} canciones óptimas`;
+}
+
+export function TracklistJobPage() {
+  const { jobId = "" } = useParams();
+  const job = useLiveJob(jobId, "tracks");
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [stateFilter, setStateFilter] = useState<TrackState[]>([]);
+  const [reviewOnly, setReviewOnly] = useState(false);
+  useDocumentTitle(searchTitle(job.data));
+
+  const active = isActive(job.data);
+  const lists = useQuery({
+    queryKey: ["tracks", jobId, "lists"],
+    queryFn: () => api.tracklists(jobId),
+    enabled: job.data !== undefined,
+  });
+
+  const cancel = useMutation({
+    mutationFn: () => api.cancelJob(jobId),
+    onSuccess: (updated) => queryClient.setQueryData(["job", jobId], updated),
+  });
+  const rerun = useMutation({
+    mutationFn: () => api.rerunTracklistJob(jobId),
+    onSuccess: (created) => navigate(`/listas/${created.id}`),
+  });
+
+  if (job.isPending) return <Loading>Cargando la búsqueda…</Loading>;
+  if (job.isError && !job.data) {
+    return (
+      <div className="notice notice-error">
+        {job.error.message}. <Link to="/jobs">Volver al historial</Link>
+      </div>
+    );
+  }
+
+  const data = job.data;
+  if (data.source !== "tracklist") {
+    return <div className="notice notice-error">Este trabajo no es una búsqueda de listas. <Link to={`/jobs/${data.id}`}>Abrir el análisis</Link></div>;
+  }
+  const counts = data.counts;
+  const total = TRACK_STATES.reduce((sum, state) => sum + (counts[state] ?? 0), 0);
+  const indeterminate = data.status === "queued" || data.phase === "indexing" || data.phase === "matching";
+
+  const selectState = (state: TrackState) => {
+    const isSelected = stateFilter.length === 1 && stateFilter[0] === state;
+    setStateFilter(isSelected ? [] : [state]);
+    setReviewOnly(false);
+  };
+
+  return (
+    <>
+      <div className="row" style={{ marginBottom: 8 }}>
+        <h1 style={{ margin: 0 }}>{describeSource(data)}</h1>
+        <StatusBadge value={data.status} />
+      </div>
+      <p className="muted small">
+        Carpetas: {(data.params.folders ?? []).map((folder) => folder.host_path).join(", ")}
+        {" · "}Creada: {formatDate(data.created_at)}
+        {data.finished_at && <> · Terminada: {formatDate(data.finished_at)}</>}
+      </p>
+
+      {data.status === "failed" && data.error && <div className="notice notice-error">{data.error}</div>}
+      {cancel.isError && <div className="notice notice-error">{cancel.error.message}</div>}
+      {rerun.isError && <div className="notice notice-error">{rerun.error.message}</div>}
+
+      <div className="card">
+        <div className="row" style={{ marginBottom: 8 }}>
+          {/* Sin aria-live: cambiaría con cada archivo. El final se anuncia abajo. */}
+          <strong>
+            {active ? `${phaseText(data)}…` : phaseText(data)}
+            {data.phase === "analyzing" || !active
+              ? ` · ${formatCount(data.processed)} de ${formatCount(data.total)} candidatos analizados`
+              : ""}
+          </strong>
+          <span className="spacer" />
+          {active ? (
+            <button type="button" className="button-danger" aria-disabled={cancel.isPending}
+              onClick={() => { if (!cancel.isPending) cancel.mutate(); }}>
+              {cancel.isPending ? "Cancelando…" : "Cancelar"}
+            </button>
+          ) : (
+            <button type="button" aria-disabled={rerun.isPending}
+              onClick={() => { if (!rerun.isPending) rerun.mutate(); }}>
+              {rerun.isPending ? "Repitiendo…" : "Repetir la búsqueda"}
+            </button>
+          )}
+        </div>
+        <ProgressBar label="Progreso de la búsqueda"
+          value={indeterminate ? undefined : data.processed} max={Math.max(data.total, 1)} />
+        <p className="visually-hidden" role="status">{finishedMessage(data)}</p>
+        {data.status === "cancelled" && (counts.pending ?? 0) > 0 && (
+          <p className="small muted">
+            La búsqueda se canceló: las canciones pendientes no tienen todos sus candidatos analizados.
+            Repite la búsqueda para terminarlas; lo ya analizado no se vuelve a analizar.
+          </p>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="summary">
+          {TRACK_STATES.map((state) => {
+            const count = counts[state] ?? 0;
+            const isSelected = !reviewOnly && stateFilter.length === 1 && stateFilter[0] === state;
+            const classes = ["summary-item", `summary-${STATE_STYLE[state]}`];
+            if (isSelected) classes.push("selected");
+            if (count === 0) classes.push("empty");
+            return (
+              <button key={state} type="button" className={classes.join(" ")} aria-pressed={isSelected}
+                onClick={() => selectState(state)}>
+                {TRACK_STATE_LABELS[state]}
+                <strong>{formatCount(count)}</strong>
+                <span className="small">de {formatCount(total)}</span>
+              </button>
+            );
+          })}
+          <button type="button" aria-pressed={reviewOnly}
+            className={["summary-item", "summary-review", reviewOnly ? "selected" : "", (counts.review ?? 0) === 0 ? "empty" : ""].join(" ")}
+            onClick={() => { setReviewOnly(!reviewOnly); setStateFilter([]); }}>
+            Por revisar
+            <strong>{formatCount(counts.review ?? 0)}</strong>
+            <span className="small">coincidencias dudosas</span>
+          </button>
+        </div>
+      </div>
+
+      {!active && lists.data && <Downloads jobId={jobId} lists={lists.data} />}
+
+      <TrackTable jobId={jobId} lists={lists.data ?? []} jobActive={active}
+        states={stateFilter} onStatesChange={(states) => { setStateFilter(states); setReviewOnly(false); }}
+        reviewOnly={reviewOnly} onReviewOnlyChange={(value) => { setReviewOnly(value); if (value) setStateFilter([]); }} />
+    </>
+  );
+}
+
+/** Descargas de playlists y del listado. Las que no tendrían contenido se explican en lugar de enlazarse. */
+function Downloads({ jobId, lists }: { jobId: string; lists: TracklistSummary[] }) {
+  const toImprove = lists.reduce((sum, list) => sum + list.counts.low_quality + list.counts.not_found, 0);
+  const anyOptimal = lists.some((list) => list.counts.optimal > 0);
+
+  return (
+    <section className="card" aria-labelledby="downloads-title">
+      <h2 id="downloads-title" style={{ marginTop: 0 }}>Descargas</h2>
+      <ul className="download-list">
+        {lists.map((list) => (
+          <li key={list.list_idx}>
+            <span>
+              <strong>{list.name}</strong>
+              <span className="muted small"> · {formatCount(list.counts.optimal)} óptimas</span>
+            </span>
+            <span className="row" style={{ gap: 8 }}>
+              {list.counts.optimal > 0 ? (
+                <>
+                  <a className="button" href={api.playlistUrl(jobId, list.list_idx, "nml")} download
+                    aria-label={`Playlist de Traktor de ${list.name}`}>Traktor (.nml)</a>
+                  <a className="button" href={api.playlistUrl(jobId, list.list_idx, "m3u8")} download
+                    aria-label={`Playlist M3U8 de ${list.name}`}>M3U8</a>
+                </>
+              ) : (
+                <span className="muted small">No hay canciones en calidad óptima</span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="row">
+        {lists.length > 1 && anyOptimal && (
+          <>
+            <a className="button" href={api.playlistsZipUrl(jobId, "nml")} download>Todas en Traktor (.zip)</a>
+            <a className="button" href={api.playlistsZipUrl(jobId, "m3u8")} download>Todas en M3U8 (.zip)</a>
+          </>
+        )}
+        {toImprove > 0 ? (
+          <>
+            <a className="button" href={api.tracklistReportUrl(jobId, "xlsx")} download>
+              Canciones por mejorar (.xlsx)
+            </a>
+            <a className="button" href={api.tracklistReportUrl(jobId, "csv")} download>Canciones por mejorar (.csv)</a>
+          </>
+        ) : (
+          <span className="muted small">No hay canciones por mejorar: todas son óptimas.</span>
+        )}
+      </div>
+      <p className="small muted" style={{ marginBottom: 0 }}>
+        En Traktor: en el navegador, clic derecho en "Playlists" → "Import Playlist" y elige el .nml.
+        Las playlists se generan al descargarlas, con las elecciones que hayas hecho.
+      </p>
+    </section>
+  );
+}

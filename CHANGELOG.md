@@ -1,5 +1,24 @@
 # 📝 Changelog - Fake Music Hunter
 
+## Sin publicar
+
+### 🚀 Nuevas Características
+
+#### Listas de canciones y playlists de Traktor
+- 🎚️ Nueva sección **Listas**: sube una o varias listas `.xlsx` o `.csv` y busca cada canción en las carpetas de la biblioteca que elijas
+- La cabecera se detecta aunque haya filas de título antes, y se reconocen `Artista`, `Tema`, `Versión` y `Tema y versión`. Una **vista previa** permite cambiar las columnas antes de buscar
+- **Coincidencia aproximada** por nombre de archivo, carpetas y etiquetas, que distingue los remixes con nombre de las versiones neutras (`Original Mix`, `Remastered`…) y marca las dudosas **por revisar**
+- Se analizan **solo los candidatos**, y los análisis se guardan mientras el archivo no cambie: repetir una búsqueda solo analiza lo nuevo
+- **Mejor copia** por calidad real (clasificación, sin pérdida, bitrate, corte y duración) y estado de cada canción: óptima, baja calidad o no encontrada
+- Revisión manual: elegir otra copia o "Ninguna es esta canción", que se conserva al repetir la búsqueda
+- Descargas: **playlist de Traktor (`.nml`)** y `.m3u8` por lista o todas en un `.zip`, y el listado de **canciones por mejorar** en `.xlsx` y `.csv`
+- Las búsquedas aparecen en el historial con su resumen por estado
+
+### 🔧 Interno
+- `JobManager` ejecuta "obras" genéricas con un contexto (analizar, publicar progreso, cancelar); el análisis de carpetas es una obra más
+- Primera migración de la base de datos: columna `jobs.phase`, añadida si falta
+- Nueva dependencia web: `openpyxl`
+
 ## Versión 2.2.0 - Carpetas de la biblioteca desde la web (20 Dic 2026)
 
 ### 🚀 Nuevas Características

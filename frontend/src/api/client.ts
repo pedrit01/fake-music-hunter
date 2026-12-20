@@ -2,7 +2,8 @@
 
 import type {
   AnalysisResult, Health, HostFolder, Job, LibraryFolder, LibraryFolderEntry, LibraryJobParams, Page,
-  ResultFilters,
+  ResultFilters, Track, TrackChoice, TrackDetail, TrackFilters, TracklistMappingChoice, TracklistPreview,
+  TracklistSummary,
 } from "./types";
 import type { PickedFile } from "../folderFiles";
 
@@ -105,7 +106,54 @@ export const api = {
   eventsUrl: (id: string) => `/api/jobs/${id}/events`,
 
   reportUrl: (id: string, format: "csv" | "json") => `/api/jobs/${id}/report.${format}`,
+
+  // --- Listas de canciones ---
+
+  /** Lee las listas y devuelve su vista previa; con asignaciones, las aplica. */
+  previewTracklists: (files: File[], mappings: TracklistMappingChoice[] = []) =>
+    request<TracklistPreview[]>("/api/tracklists/preview",
+      { method: "POST", body: tracklistForm(files, mappings) }),
+
+  createTracklistJob: (files: File[], mappings: TracklistMappingChoice[], folderIds: string[]) => {
+    const form = tracklistForm(files, mappings);
+    folderIds.forEach((id) => form.append("folder_ids", id));
+    return request<Job>("/api/tracklist-jobs", { method: "POST", body: form });
+  },
+
+  rerunTracklistJob: (id: string) => request<Job>(`/api/tracklist-jobs/${id}/rerun`, { method: "POST" }),
+
+  tracklists: (id: string) => request<TracklistSummary[]>(`/api/tracklist-jobs/${id}/lists`),
+
+  tracks: (id: string, filters: TrackFilters) =>
+    request<Page<Track>>(withQuery(`/api/tracklist-jobs/${id}/tracks`, {
+      ...filters, review: filters.review === undefined ? undefined : String(filters.review),
+    })),
+
+  track: (id: string, listIdx: number, position: number) =>
+    request<TrackDetail>(`/api/tracklist-jobs/${id}/tracks/${listIdx}/${position}`),
+
+  chooseTrackCopy: (id: string, listIdx: number, position: number, choice: TrackChoice) =>
+    request<TrackDetail>(`/api/tracklist-jobs/${id}/tracks/${listIdx}/${position}/choice`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(choice),
+    }),
+
+  playlistUrl: (id: string, listIdx: number, format: "nml" | "m3u8") =>
+    `/api/tracklist-jobs/${id}/playlists/${listIdx}.${format}`,
+
+  playlistsZipUrl: (id: string, format: "nml" | "m3u8") =>
+    withQuery(`/api/tracklist-jobs/${id}/playlists.zip`, { format }),
+
+  tracklistReportUrl: (id: string, format: "csv" | "xlsx") => `/api/tracklist-jobs/${id}/report.${format}`,
 };
+
+function tracklistForm(files: File[], mappings: TracklistMappingChoice[]): FormData {
+  const form = new FormData();
+  files.forEach((file) => form.append("files", file, file.name));
+  if (mappings.length > 0) form.append("mappings", JSON.stringify(mappings));
+  return form;
+}
 
 /**
  * Sube archivos y crea un trabajo con ellos.

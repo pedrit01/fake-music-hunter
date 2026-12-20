@@ -428,3 +428,26 @@ td.number, th.number { text-align: right; white-space: nowrap; }
 .paste-path input { flex: 1; font-family: var(--mono); }
 .field-error { color: var(--fake); margin: 6px 0 0; }
 .dialog-actions { justify-content: flex-end; margin-top: 8px; }
+
+/* --- Listas de canciones --- */
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.mapping { display: flex; flex-wrap: wrap; gap: 12px; border: none; margin: 0 0 12px; padding: 0; }
+.mapping legend { padding: 0; margin-bottom: 4px; }
+.caption-left { text-align: left; caption-side: top; padding: 0 0 6px; }
+.check-row { display: flex; gap: 8px; align-items: center; min-height: 32px; }
+.check-row input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.folder-choice { border: none; margin: 0; padding: 0; }
+.folder-choice legend { padding: 0; margin-bottom: 8px; }
+.download-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.download-list li { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center;
+  padding: 8px 0; border-bottom: 1px solid var(--border); }
+.summary-review { color: var(--accent); background: var(--surface-muted); }
+.review-mark { color: var(--suspicious); }
+.candidates { border: none; margin: 0; padding: 0; }
+.candidates legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.candidate { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.candidate input { width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--accent); }
+.candidate label { display: flex; flex-direction: column; gap: 2px; cursor: pointer; min-width: 0; }
+.candidate-metrics { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-variant-numeric: tabular-nums; }
+.path { word-break: break-all; }

@@ -1,0 +1,211 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+
+import { api } from "../api/client";
+import type { TracklistMapping, TracklistMappingChoice, TracklistPreview } from "../api/types";
+import { Icon } from "../components/Icon";
+import { Loading } from "../components/Progress";
+import { TracklistPreviewCard } from "../components/TracklistPreviewCard";
+import { formatCount } from "../format";
+import { useDocumentTitle } from "../hooks/useDocumentTitle";
+
+const ALLOWED_EXTENSIONS = [".xlsx", ".csv"];
+
+/** Clave de una hoja en las asignaciones: archivo y hoja (vacía en los CSV). */
+export function sheetKey(sheet: { file_name: string; sheet_name: string | null }): string {
+  return `${sheet.file_name}|${sheet.sheet_name ?? ""}`;
+}
+
+/**
+ * Subida de listas de canciones, vista previa con sus columnas, elección de
+ * carpetas y lanzamiento de la búsqueda.
+ *
+ * El servidor no guarda nada hasta buscar: cada cambio de columna vuelve a
+ * mandar los archivos para la vista previa, y "Buscar" los manda otra vez con
+ * las asignaciones elegidas.
+ */
+export function TracklistsPage() {
+  useDocumentTitle("Listas");
+  const navigate = useNavigate();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  // Asignaciones cambiadas a mano, por hoja; el resto usa la detectada
+  const [overrides, setOverrides] = useState<Record<string, TracklistMappingChoice>>({});
+  const [previews, setPreviews] = useState<TracklistPreview[]>([]);
+  const [previewing, setPreviewing] = useState(false);
+  const [folderIds, setFolderIds] = useState<string[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Solo vale la respuesta de la última vista previa pedida
+  const previewRequest = useRef(0);
+
+  const folders = useQuery({ queryKey: ["library-folders"], queryFn: api.libraryFolders });
+  const searchable = (folders.data ?? []).filter((folder) => !folder.fixed);
+  const available = searchable.filter((folder) => folder.available);
+
+  // Se vuelve a pedir la vista previa cada vez que cambian los archivos o las columnas
+  useEffect(() => {
+    if (files.length === 0) {
+      setPreviews([]);
+      return;
+    }
+    const request = ++previewRequest.current;
+    setPreviewing(true);
+    api.previewTracklists(files, Object.values(overrides))
+      .then((result) => {
+        if (request !== previewRequest.current) return;
+        setPreviews(result);
+        setError(null);
+      })
+      .catch((previewError: Error) => {
+        if (request === previewRequest.current) setError(previewError.message);
+      })
+      .finally(() => {
+        if (request === previewRequest.current) setPreviewing(false);
+      });
+  }, [files, overrides]);
+
+  const addFiles = (picked: File[]) => {
+    const wrong = picked.filter((file) => !hasAllowedExtension(file.name));
+    const kept = picked.filter((file) => hasAllowedExtension(file.name));
+    setFiles((current) => [...current.filter((file) => !kept.some((other) => other.name === file.name)), ...kept]);
+    setError(wrong.length > 0
+      ? `Solo se admiten listas .xlsx o .csv: ${wrong.map((file) => file.name).join(", ")}`
+      : null);
+  };
+
+  const removeFile = (name: string) => {
+    setFiles((current) => current.filter((file) => file.name !== name));
+    setOverrides((current) => Object.fromEntries(
+      Object.entries(current).filter(([, choice]) => choice.file_name !== name)));
+  };
+
+  const changeMapping = (preview: TracklistPreview, mapping: TracklistMapping) => {
+    setOverrides((current) => ({
+      ...current,
+      [sheetKey(preview)]: { ...mapping, file_name: preview.file_name, sheet_name: preview.sheet_name },
+    }));
+  };
+
+  const totalTracks = previews.reduce((sum, preview) => sum + preview.track_count, 0);
+
+  const search = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (searching) return;
+    // No se bloquea el botón: al pulsarlo se explica qué falta
+    if (totalTracks === 0) {
+      setError("Añade al menos una lista con canciones");
+      return;
+    }
+    if (folderIds.length === 0) {
+      setError("Elige al menos una carpeta donde buscar");
+      return;
+    }
+    setError(null);
+    setSearching(true);
+    try {
+      const job = await api.createTracklistJob(files, Object.values(overrides), folderIds);
+      navigate(`/listas/${job.id}`);
+    } catch (searchError) {
+      setError(searchError instanceof Error ? searchError.message : "No se pudo lanzar la búsqueda");
+      setSearching(false);
+    }
+  };
+
+  return (
+    <>
+      <h1>Listas</h1>
+      <p className="muted">
+        Sube tus listas de canciones (XLSX o CSV) y busca la mejor copia de cada una en tus carpetas. Con las
+        óptimas se genera una playlist de Traktor, y el resto queda en un listado para conseguirlas en mejor calidad.
+      </p>
+
+      <form onSubmit={search} aria-labelledby="tracklists-form-title">
+        <h2 id="tracklists-form-title" className="visually-hidden">Nueva búsqueda</h2>
+        <div className="card">
+          <div
+            className={`dropzone ${dragging ? "dragging" : ""}`}
+            onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              addFiles([...e.dataTransfer.files]);
+            }}
+          >
+            <p><strong>Arrastra aquí tus listas</strong></p>
+            <p className="small muted">XLSX o CSV · una lista por hoja · la cabecera puede estar en cualquiera de las primeras filas</p>
+            <button type="button" disabled={searching} onClick={() => fileInputRef.current?.click()}>
+              <Icon name="plus" /> Elegir listas
+            </button>
+            <input ref={fileInputRef} type="file" multiple accept={ALLOWED_EXTENSIONS.join(",")} hidden
+              onChange={(e) => { if (e.target.files) addFiles([...e.target.files]); e.target.value = ""; }} />
+          </div>
+
+          {files.length > 0 && (
+            <ul className="file-list">
+              {files.map((file) => (
+                <li key={file.name}>
+                  <span>{file.name}</span>
+                  <button type="button" className="link-button" aria-label={`Quitar ${file.name}`}
+                    disabled={searching} onClick={() => removeFile(file.name)}>
+                    <Icon name="x" /> Quitar
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {previewing && <Loading>Leyendo las listas…</Loading>}
+        </div>
+
+        {previews.map((preview) => (
+          <TracklistPreviewCard key={sheetKey(preview)} preview={preview} disabled={searching}
+            onMappingChange={(mapping) => changeMapping(preview, mapping)} />
+        ))}
+
+        <div className="card">
+          <fieldset className="folder-choice">
+            <legend><h2 style={{ margin: 0 }}>Dónde buscar</h2></legend>
+            {folders.isPending && <Loading>Cargando tus carpetas…</Loading>}
+            {folders.isError && <div className="notice notice-error">{folders.error.message}</div>}
+            {folders.data && available.length === 0 && (
+              <div className="notice notice-info">
+                Para buscar listas primero tienes que añadir una carpeta del Mac a la biblioteca, desde la
+                pestaña <Link to="/">Biblioteca</Link> de "Nuevo análisis". La carpeta fija /music no sirve,
+                porque la playlist necesita la ruta de cada archivo en el Mac.
+              </div>
+            )}
+            {searchable.map((folder) => (
+              <div key={folder.id} className="check-row">
+                <input type="checkbox" id={`folder-${folder.id}`} name="folder_ids" value={folder.id}
+                  disabled={!folder.available || searching}
+                  checked={folderIds.includes(folder.id)}
+                  onChange={(e) => setFolderIds((current) => e.target.checked
+                    ? [...current, folder.id]
+                    : current.filter((id) => id !== folder.id))} />
+                <label htmlFor={`folder-${folder.id}`}>
+                  {folder.host_path}
+                  {!folder.available && <span className="muted small"> (no disponible: ¿está el disco desconectado?)</span>}
+                </label>
+              </div>
+            ))}
+          </fieldset>
+
+          <div role="status">{error && <div className="notice notice-error" style={{ marginTop: 12 }}>{error}</div>}</div>
+
+          <div className="row" style={{ marginTop: 12 }}>
+            <button type="submit" className="button-primary" aria-disabled={searching}>
+              {searching ? "Lanzando la búsqueda…" : `Buscar ${formatCount(totalTracks)} ${totalTracks === 1 ? "canción" : "canciones"}`}
+            </button>
+          </div>
+        </div>
+      </form>
+    </>
+  );
+}
+
+function hasAllowedExtension(name: string): boolean {
+  return ALLOWED_EXTENSIONS.includes(name.slice(name.lastIndexOf(".")).toLowerCase());
+}

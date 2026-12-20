@@ -71,6 +71,7 @@ Tabla `analysis_cache (host_path PK, size, mtime_ns, result JSON, analyzed_at)`.
    - Coincidencia exacta de la versión.
    - Los pesos y umbrales van en constantes de `matching.py`.
 6. **Confianza:** es *segura* si el título se parece por encima del umbral, el artista aparece y la versión coincide. Es *dudosa* en cualquier otro caso, o si entre los candidatos hay títulos normalizados distintos con puntuación cercana. Se guardan como máximo 20 candidatos por canción, para que un título genérico como "Intro" no dispare los análisis; si se recortan, la canción queda dudosa.
+7. **Otro artista** (ajuste tras la prueba con la biblioteca real): una copia cuyo nombre o etiquetas nombran a otro artista, sin compartir ninguna palabra significativa con el de la lista, no se acepta aunque el título coincida; queda como candidata para elegirla a mano, y si no hay otra la canción queda no encontrada y por revisar. "DJ" no cuenta al comparar artistas y las iniciales se juntan ("J.K." → "jk"). El recorte a 20 candidatos solo hace dudosa la canción si el último candidato que queda aún se acepta. `x` no se usa como separador de artistas, porque aparece en nombres reales.
 - *Alternativa:* `rapidfuzz`, más rápida y con mejores medidas. Con unos pocos candidatos por canción, `difflib` basta y no añade otra dependencia. Si la prueba con las listas reales sale mal, se reconsidera.
 
 ### 6. Elección y estado

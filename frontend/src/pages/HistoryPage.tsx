@@ -3,13 +3,21 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import { api } from "../api/client";
-import { ACTIVE_STATUSES, CLASSIFICATIONS } from "../api/types";
+import { ACTIVE_STATUSES, CLASSIFICATIONS, TRACK_STATES, type Job } from "../api/types";
 import { ClassificationBadge, StatusBadge } from "../components/Badges";
 import { Loading } from "../components/Progress";
-import { describeSource, formatCount, formatDate } from "../format";
+import { TrackBadge } from "../components/TrackTable";
+import { describeSource, formatCount, formatDate, jobPath } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 const PAGE_SIZE = 25;
+
+/** Segunda línea de cada fila: archivos analizados, o canciones si es una búsqueda de listas. */
+function jobDetail(job: Job): string {
+  if (job.source !== "tracklist") return `${formatCount(job.processed)} de ${formatCount(job.total)} archivos`;
+  const songs = TRACK_STATES.reduce((sum, state) => sum + (job.counts[state] ?? 0), 0);
+  return `Búsqueda de listas · ${formatCount(songs)} canciones`;
+}
 
 export function HistoryPage() {
   const [offset, setOffset] = useState(0);
@@ -40,10 +48,10 @@ export function HistoryPage() {
           {/* Región con foco para poder desplazar la tabla con el teclado */}
           <div className="table-wrap" role="region" aria-labelledby="history-caption" tabIndex={0}>
           <table>
-            <caption id="history-caption" className="visually-hidden">Análisis anteriores</caption>
+            <caption id="history-caption" className="visually-hidden">Análisis y búsquedas anteriores</caption>
             <thead>
               <tr>
-                <th scope="col">Análisis</th>
+                <th scope="col">Trabajo</th>
                 <th scope="col">Estado</th>
                 <th scope="col" className="hide-mobile">Fecha</th>
                 <th scope="col" className="hide-mobile">Resumen</th>
@@ -53,16 +61,20 @@ export function HistoryPage() {
               {jobs.data.items.map((job) => (
                 <tr key={job.id}>
                   <th scope="row">
-                    <Link to={`/jobs/${job.id}`}>{describeSource(job)}</Link>
-                    <div className="small muted">{formatCount(job.processed)} de {formatCount(job.total)} archivos</div>
+                    <Link to={jobPath(job)}>{describeSource(job)}</Link>
+                    <div className="small muted">{jobDetail(job)}</div>
                   </th>
                   <td><StatusBadge value={job.status} /></td>
                   <td className="hide-mobile small">{formatDate(job.created_at)}</td>
                   <td className="hide-mobile">
                     <div className="row" style={{ gap: 6 }}>
-                      {CLASSIFICATIONS.filter((c) => job.counts[c] > 0).map((c) => (
-                        <span key={c}><ClassificationBadge value={c} /> {job.counts[c]}</span>
-                      ))}
+                      {job.source === "tracklist"
+                        ? TRACK_STATES.filter((state) => (job.counts[state] ?? 0) > 0).map((state) => (
+                          <span key={state}><TrackBadge state={state} /> {job.counts[state]}</span>
+                        ))
+                        : CLASSIFICATIONS.filter((c) => (job.counts[c] ?? 0) > 0).map((c) => (
+                          <span key={c}><ClassificationBadge value={c} /> {job.counts[c]}</span>
+                        ))}
                     </div>
                   </td>
                 </tr>
