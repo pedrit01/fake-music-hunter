@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS file_index (
     mtime_ns    INTEGER NOT NULL,
     tag_artist  TEXT NOT NULL DEFAULT '',
     tag_title   TEXT NOT NULL DEFAULT '',
+    tags_version INTEGER NOT NULL DEFAULT 0,
     indexed_at  TEXT NOT NULL
 );
 
@@ -89,6 +90,7 @@ class IndexRow:
     mtime_ns: int
     tag_artist: str = ""
     tag_title: str = ""
+    tags_version: int = 0      # versión de la lectura de etiquetas con la que se leyeron
 
 
 def _now() -> str:
@@ -106,11 +108,20 @@ def _under(folder: str) -> tuple[str, str]:
     return prefix, prefix[:-1] + "0"
 
 
+def _migrate(db) -> None:
+    """Columnas añadidas a tablas de bases creadas por versiones anteriores."""
+    index_columns = {row["name"] for row in db.execute("PRAGMA table_info(file_index)")}
+    if "tags_version" not in index_columns:
+        # Las filas antiguas quedan con la versión 0 y se releen en la próxima búsqueda
+        db.execute("ALTER TABLE file_index ADD COLUMN tags_version INTEGER NOT NULL DEFAULT 0")
+
+
 class TracklistStore:
     def __init__(self, store: JobStore):
         self._store = store
         with store.write() as db:
             db.executescript(_SCHEMA)
+            _migrate(db)
 
     # --- Índice de archivos ----------------------------------------------
 
@@ -120,17 +131,20 @@ class TracklistStore:
             rows = db.execute("SELECT * FROM file_index WHERE host_path >= ? AND host_path < ?",
                               (low, high)).fetchall()
         return {row["host_path"]: IndexRow(row["host_path"], row["size"], row["mtime_ns"],
-                                           row["tag_artist"], row["tag_title"]) for row in rows}
+                                           row["tag_artist"], row["tag_title"], row["tags_version"])
+                for row in rows}
 
     def save_index_rows(self, rows: Iterable[IndexRow]) -> None:
         now = _now()
         with self._store.write() as db:
             db.executemany(
-                "INSERT INTO file_index (host_path, size, mtime_ns, tag_artist, tag_title, indexed_at) "
-                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (host_path) DO UPDATE SET size = excluded.size, "
+                "INSERT INTO file_index (host_path, size, mtime_ns, tag_artist, tag_title, tags_version, indexed_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (host_path) DO UPDATE SET size = excluded.size, "
                 "mtime_ns = excluded.mtime_ns, tag_artist = excluded.tag_artist, "
-                "tag_title = excluded.tag_title, indexed_at = excluded.indexed_at",
-                [(row.host_path, row.size, row.mtime_ns, row.tag_artist, row.tag_title, now) for row in rows])
+                "tag_title = excluded.tag_title, tags_version = excluded.tags_version, "
+                "indexed_at = excluded.indexed_at",
+                [(row.host_path, row.size, row.mtime_ns, row.tag_artist, row.tag_title, row.tags_version, now)
+                 for row in rows])
 
     def delete_index_rows(self, host_paths: Sequence[str]) -> None:
         """Quita del índice los archivos que ya no existen, y su análisis de la caché."""

@@ -7,21 +7,16 @@ import { TRACK_STATES, type Job, type TrackState, type TracklistSummary } from "
 import { StatusBadge } from "../components/Badges";
 import { Loading, ProgressBar } from "../components/Progress";
 import { STATE_STYLE, TrackTable } from "../components/TrackTable";
-import { describeSource, formatCount, formatDate, PHASE_LABELS, STATUS_LABELS, TRACK_STATE_LABELS } from "../format";
+import { describeSource, formatCount, formatDate, searchPhaseText, STATUS_LABELS, TRACK_STATE_LABELS } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { isActive, useLiveJob } from "../hooks/useLiveJob";
-
-function phaseText(job: Job): string {
-  if (job.status === "queued") return "En cola";
-  return job.phase ? PHASE_LABELS[job.phase] : STATUS_LABELS[job.status];
-}
 
 /** Título de la pestaña: porcentaje y fase mientras busca, el estado al terminar. */
 function searchTitle(job: Job | undefined): string {
   if (!job) return "Búsqueda";
   if (isActive(job)) {
     const percent = job.total > 0 ? Math.min(99, Math.floor((job.processed / job.total) * 100)) : 0;
-    return `${percent} % · ${phaseText(job)}…`;
+    return `${percent} % · ${searchPhaseText(job)}…`;
   }
   return `${STATUS_LABELS[job.status]} · ${describeSource(job)}`;
 }
@@ -100,7 +95,7 @@ export function TracklistJobPage() {
         <div className="row" style={{ marginBottom: 8 }}>
           {/* Sin aria-live: cambiaría con cada archivo. El final se anuncia abajo. */}
           <strong>
-            {active ? `${phaseText(data)}…` : phaseText(data)}
+            {active ? `${searchPhaseText(data)}…` : searchPhaseText(data)}
             {data.phase === "analyzing" || !active
               ? ` · ${formatCount(data.processed)} de ${formatCount(data.total)} candidatos analizados`
               : ""}

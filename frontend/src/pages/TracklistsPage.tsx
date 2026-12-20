@@ -7,8 +7,12 @@ import type { TracklistMapping, TracklistMappingChoice, TracklistPreview } from 
 import { Icon } from "../components/Icon";
 import { Loading } from "../components/Progress";
 import { TracklistPreviewCard } from "../components/TracklistPreviewCard";
-import { formatCount } from "../format";
+import { describeSource, formatCount, jobPath, searchProgressText } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
+import { isActive } from "../hooks/useLiveJob";
+
+// Cada cuánto se refresca el aviso de búsquedas en marcha
+const ACTIVE_SEARCHES_REFRESH_MS = 3000;
 
 const ALLOWED_EXTENSIONS = [".xlsx", ".csv"];
 
@@ -42,6 +46,17 @@ export function TracklistsPage() {
   const previewRequest = useRef(0);
 
   const folders = useQuery({ queryKey: ["library-folders"], queryFn: api.libraryFolders });
+  // Búsquedas que siguen en marcha, para volver a ellas al regresar a esta pestaña.
+  // La clave empieza por "jobs": useLiveJob la invalida cuando una termina.
+  const activeSearches = useQuery({
+    queryKey: ["jobs", "active-searches"],
+    queryFn: () => api.jobs(0, 50),
+    select: (page) => page.items.filter((job) => job.source === "tracklist" && isActive(job)),
+    refetchInterval: (query) =>
+      query.state.data?.items.some((job) => job.source === "tracklist" && isActive(job))
+        ? ACTIVE_SEARCHES_REFRESH_MS
+        : false,
+  });
   const searchable = (folders.data ?? []).filter((folder) => !folder.fixed);
   const available = searchable.filter((folder) => folder.available);
 
@@ -121,6 +136,12 @@ export function TracklistsPage() {
         Sube tus listas de canciones (XLSX o CSV) y busca la mejor copia de cada una en tus carpetas. Con las
         óptimas se genera una playlist de Traktor, y el resto queda en un listado para conseguirlas en mejor calidad.
       </p>
+
+      {(activeSearches.data ?? []).map((job) => (
+        <div key={job.id} className="notice notice-info">
+          Búsqueda en marcha: <Link to={jobPath(job)}>{describeSource(job)}</Link> · {searchProgressText(job)}
+        </div>
+      ))}
 
       <form onSubmit={search} aria-labelledby="tracklists-form-title">
         <h2 id="tracklists-form-title" className="visually-hidden">Nueva búsqueda</h2>

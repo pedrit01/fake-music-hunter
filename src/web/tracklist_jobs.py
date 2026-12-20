@@ -11,11 +11,13 @@ Tiene cuatro pasos:
 import asyncio
 import logging
 import os
+import struct
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator, Optional
 
 from mutagen import File as MutagenFile
+from mutagen.id3 import ID3
 
 from src.tracklists.matching import FileMatcher, IndexedFile, TrackMatch
 from src.tracklists.ranking import Copy, evaluate
@@ -33,6 +35,13 @@ PHASE_ANALYZING = "analyzing"
 
 # Cada cuántos archivos indexados se publica el progreso
 INDEX_PROGRESS_EVERY = 500
+
+# Versión de la lectura de etiquetas. Al subirla se releen las de todo el
+# índice, aunque los archivos no hayan cambiado (la 2 añade ID3 y RIFF INFO en WAV).
+TAGS_VERSION = 2
+
+# Tope de lectura del bloque RIFF INFO, por si un archivo dañado declara un tamaño enorme
+MAX_RIFF_INFO_BYTES = 64 * 1024
 
 # (artista, título) de las etiquetas de un archivo; inyectable en los tests
 ReadTags = Callable[[Path], tuple[str, str]]
@@ -74,7 +83,19 @@ def walk_audio_files(folder: Path) -> Iterator[tuple[Path, os.stat_result]]:
 
 
 def read_tags(path: Path) -> tuple[str, str]:
-    """Artista y título de las etiquetas; vacíos si no las tiene o no se pueden leer."""
+    """Artista y título de las etiquetas; vacíos si no las tiene o no se pueden leer.
+
+    En los WAV se completa con el bloque RIFF INFO (IART, INAM), que es donde
+    muchos programas guardan las etiquetas y mutagen no lee.
+    """
+    artist, title = _mutagen_tags(path)
+    if (not artist or not title) and path.suffix.lower() == ".wav":
+        info_artist, info_title = read_riff_info(path)
+        artist, title = artist or info_artist, title or info_title
+    return artist, title
+
+
+def _mutagen_tags(path: Path) -> tuple[str, str]:
     try:
         audio = MutagenFile(str(path), easy=True)
     except Exception as error:
@@ -83,11 +104,67 @@ def read_tags(path: Path) -> tuple[str, str]:
     if audio is None or not audio.tags:
         return "", ""
 
+    tags = audio.tags
+    # Los WAV traen ID3 "crudo" aunque se pida easy=True: sus claves son marcos (TPE1, TIT2)
+    if isinstance(tags, ID3):
+        return _id3_text(tags, "TPE1"), _id3_text(tags, "TIT2")
+
     def first(key: str) -> str:
-        values = audio.tags.get(key) or [""]
+        values = tags.get(key) or [""]
         return str(values[0]).strip()
 
     return first("artist"), first("title")
+
+
+def _id3_text(tags: ID3, frame_id: str) -> str:
+    frame = tags.get(frame_id)
+    if frame is None or not frame.text:
+        return ""
+    return str(frame.text[0]).strip()
+
+
+def read_riff_info(path: Path) -> tuple[str, str]:
+    """Artista (IART) y título (INAM) del bloque LIST/INFO de un WAV."""
+    try:
+        with open(path, "rb") as file:
+            header = file.read(12)
+            if len(header) < 12 or header[:4] != b"RIFF" or header[8:12] != b"WAVE":
+                return "", ""
+            while True:
+                chunk_header = file.read(8)
+                if len(chunk_header) < 8:
+                    return "", ""
+                chunk_id, size = struct.unpack("<4sI", chunk_header)
+                padded_size = size + (size & 1)   # los bloques ocupan un número par de bytes
+                if chunk_id == b"LIST" and size >= 4:
+                    if file.read(4) == b"INFO":
+                        fields = _riff_info_fields(file.read(min(size - 4, MAX_RIFF_INFO_BYTES)))
+                        return fields.get(b"IART", ""), fields.get(b"INAM", "")
+                    file.seek(padded_size - 4, os.SEEK_CUR)
+                else:
+                    file.seek(padded_size, os.SEEK_CUR)
+    except OSError as error:
+        logger.debug("No se puede leer RIFF INFO de %s: %s", path, error)
+        return "", ""
+
+
+def _riff_info_fields(body: bytes) -> dict[bytes, str]:
+    fields = {}
+    offset = 0
+    while offset + 8 <= len(body):
+        field_id, size = struct.unpack("<4sI", body[offset:offset + 8])
+        raw = body[offset + 8:offset + 8 + size].split(b"\0", 1)[0]
+        fields[field_id] = _decode_riff_text(raw).strip()
+        offset += 8 + size + (size & 1)
+    return fields
+
+
+def _decode_riff_text(raw: bytes) -> str:
+    # RIFF no fija la codificación: casi siempre es UTF-8 o Latin-1
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1")
 
 
 def host_path_of(folder: SearchFolder, path: Path) -> str:
@@ -99,7 +176,8 @@ def index_folder(store: TracklistStore, folder: SearchFolder, read_tags: ReadTag
                  on_progress: Optional[Callable[[int], None]] = None) -> list[IndexRow]:
     """Actualiza el índice de una carpeta y devuelve sus filas.
 
-    Solo lee las etiquetas de los archivos nuevos o con otro tamaño o fecha.
+    Solo lee las etiquetas de los archivos nuevos, con otro tamaño o fecha, o
+    indexados con una versión anterior de la lectura de etiquetas.
     Los que ya no existen salen del índice y de la caché de análisis.
     """
     known = store.index_rows(folder.host_path)
@@ -109,11 +187,12 @@ def index_folder(store: TracklistStore, folder: SearchFolder, read_tags: ReadTag
     for path, stat in walk_audio_files(folder.container_path):
         host_path = host_path_of(folder, path)
         previous = known.get(host_path)
-        if previous and previous.size == stat.st_size and previous.mtime_ns == stat.st_mtime_ns:
+        if (previous and previous.size == stat.st_size and previous.mtime_ns == stat.st_mtime_ns
+                and previous.tags_version == TAGS_VERSION):
             rows.append(previous)
         else:
             artist, title = read_tags(path)
-            row = IndexRow(host_path, stat.st_size, stat.st_mtime_ns, artist, title)
+            row = IndexRow(host_path, stat.st_size, stat.st_mtime_ns, artist, title, TAGS_VERSION)
             rows.append(row)
             changed.append(row)
         if on_progress and len(rows) % INDEX_PROGRESS_EVERY == 0:

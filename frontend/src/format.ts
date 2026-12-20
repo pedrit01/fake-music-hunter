@@ -30,6 +30,20 @@ export const PHASE_LABELS: Record<SearchPhase, string> = {
   analyzing: "Analizando",
 };
 
+/** Fase de una búsqueda de listas ("En cola", "Indexando las carpetas"…) o su estado al terminar. */
+export function searchPhaseText(job: Job): string {
+  if (job.status === "queued") return "En cola";
+  return job.phase ? PHASE_LABELS[job.phase] : STATUS_LABELS[job.status];
+}
+
+/** Avance de una búsqueda en marcha, en una línea: para el historial y el aviso de Listas. */
+export function searchProgressText(job: Job): string {
+  if (job.phase === "analyzing") {
+    return `${searchPhaseText(job)}: ${formatCount(job.processed)} de ${formatCount(job.total)} candidatos`;
+  }
+  return `${searchPhaseText(job)}…`;
+}
+
 const dateFormatter = new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" });
 
 export function formatDate(iso: string | null): string {

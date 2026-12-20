@@ -7,7 +7,7 @@ import { ACTIVE_STATUSES, CLASSIFICATIONS, TRACK_STATES, type Job } from "../api
 import { ClassificationBadge, StatusBadge } from "../components/Badges";
 import { Loading } from "../components/Progress";
 import { TrackBadge } from "../components/TrackTable";
-import { describeSource, formatCount, formatDate, jobPath } from "../format";
+import { describeSource, formatCount, formatDate, jobPath, searchProgressText } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
 const PAGE_SIZE = 25;
@@ -15,6 +15,8 @@ const PAGE_SIZE = 25;
 /** Segunda línea de cada fila: archivos analizados, o canciones si es una búsqueda de listas. */
 function jobDetail(job: Job): string {
   if (job.source !== "tracklist") return `${formatCount(job.processed)} de ${formatCount(job.total)} archivos`;
+  // En marcha se ve por qué fase va, como en su página
+  if (ACTIVE_STATUSES.includes(job.status)) return `Búsqueda de listas · ${searchProgressText(job)}`;
   const songs = TRACK_STATES.reduce((sum, state) => sum + (job.counts[state] ?? 0), 0);
   return `Búsqueda de listas · ${formatCount(songs)} canciones`;
 }
