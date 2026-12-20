@@ -88,14 +88,20 @@ export function TrackReview({ jobId, track, jobActive, onAnnounce }: Props) {
             </div>
             {candidates.map((candidate, index) => {
               const id = `${name}-${index}`;
+              // El nombre del radio es solo el archivo y sus marcas; las métricas y
+              // la ruta se leen después, como descripción, para no alargar el nombre
               return (
                 <div key={candidate.host_path} className="candidate">
                   <input type="radio" id={id} name={name} value={candidate.host_path}
+                    aria-describedby={`${id}-info`}
                     checked={selected === candidate.host_path} onChange={() => setSelected(candidate.host_path)} />
-                  <label htmlFor={id}>
-                    <span className="file-name">{candidate.file_name}</span>
-                    {candidate.chosen && <strong className="small"> · elegida</strong>}
-                    {!candidate.accepted && <span className="small muted"> · descartada por el nombre</span>}
+                  <div className="candidate-body">
+                    <label htmlFor={id}>
+                      <span className="file-name">{candidate.file_name}</span>
+                      {candidate.chosen && <strong className="small"> · elegida</strong>}
+                      {!candidate.accepted && <span className="small muted"> · descartada por el nombre</span>}
+                    </label>
+                    <span id={`${id}-info`} className="candidate-info">
                     <span className="candidate-metrics small">
                       {candidate.classification ? <ClassificationBadge value={candidate.classification} /> : <span className="muted">Sin analizar</span>}
                       <span>{candidate.format.replace(".", "").toUpperCase()}</span>
@@ -105,7 +111,8 @@ export function TrackReview({ jobId, track, jobActive, onAnnounce }: Props) {
                       <span className="muted">Coincidencia {formatNumber(candidate.score, "", 0).trim()}/100</span>
                     </span>
                     <span className="small muted path">{candidate.host_path}</span>
-                  </label>
+                    </span>
+                  </div>
                 </div>
               );
             })}

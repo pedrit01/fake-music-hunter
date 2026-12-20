@@ -332,7 +332,8 @@ th[aria-sort="descending"] .sort-icon { rotate: 180deg; }
 tr.clickable { cursor: pointer; }
 tr.clickable:hover > * { background: var(--surface-muted); }
 th.file-name { word-break: break-word; }
-.row-toggle { border: none; background: none; padding: 0; color: inherit; text-align: left; word-break: break-word; }
+.row-toggle { border: none; background: none; padding: 2px 0; min-block-size: 24px; color: inherit; text-align: left; word-break: break-word; }
+.inline-field { display: inline-flex; gap: 6px; align-items: center; }
 /* Cifras alineadas: a la derecha y con dígitos de ancho fijo */
 table { font-variant-numeric: tabular-nums; }
 td.number, th.number { text-align: right; white-space: nowrap; }
@@ -448,6 +449,8 @@ td.number, th.number { text-align: right; white-space: nowrap; }
 .candidates legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
 .candidate { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--border); }
 .candidate input { width: 18px; height: 18px; margin: 2px 0 0; flex-shrink: 0; accent-color: var(--accent); }
-.candidate label { display: flex; flex-direction: column; gap: 2px; cursor: pointer; min-width: 0; }
+.candidate-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.candidate label { cursor: pointer; }
+.candidate-info { display: flex; flex-direction: column; gap: 2px; }
 .candidate-metrics { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-variant-numeric: tabular-nums; }
 .path { word-break: break-all; }

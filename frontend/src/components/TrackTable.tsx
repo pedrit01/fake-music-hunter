@@ -50,6 +50,8 @@ export function TrackTable({ jobId, lists, jobActive, states, onStatesChange, re
   const [announcement, setAnnouncement] = useState("");
   const captionId = useId();
   const reviewId = useId();
+  const listFilterId = useId();
+  const stateFilterId = useId();
 
   const statesKey = states.join(",");
   useEffect(() => setOffset(0), [statesKey, reviewOnly, listIdx]);
@@ -79,17 +81,23 @@ export function TrackTable({ jobId, lists, jobActive, states, onStatesChange, re
         <span className="spacer" />
         <div className="row" role="search" aria-label="Filtrar canciones">
           {lists.length > 1 && (
-            <select aria-label="Filtrar por lista" value={listIdx ?? ""}
-              onChange={(e) => setListIdx(e.target.value === "" ? undefined : Number(e.target.value))}>
-              <option value="">Todas las listas</option>
-              {lists.map((list) => <option key={list.list_idx} value={list.list_idx}>{list.name}</option>)}
-            </select>
+            <span className="inline-field">
+              <label htmlFor={listFilterId} className="small muted">Lista</label>
+              <select id={listFilterId} value={listIdx ?? ""}
+                onChange={(e) => setListIdx(e.target.value === "" ? undefined : Number(e.target.value))}>
+                <option value="">Todas</option>
+                {lists.map((list) => <option key={list.list_idx} value={list.list_idx}>{list.name}</option>)}
+              </select>
+            </span>
           )}
-          <select aria-label="Filtrar por estado" value={states.length === 1 ? states[0] : ""}
-            onChange={(e) => onStatesChange(e.target.value === "" ? [] : [e.target.value as TrackState])}>
-            <option value="">Todos los estados</option>
-            {TRACK_STATES.map((state) => <option key={state} value={state}>{TRACK_STATE_LABELS[state]}</option>)}
-          </select>
+          <span className="inline-field">
+            <label htmlFor={stateFilterId} className="small muted">Estado</label>
+            <select id={stateFilterId} value={states.length === 1 ? states[0] : ""}
+              onChange={(e) => onStatesChange(e.target.value === "" ? [] : [e.target.value as TrackState])}>
+              <option value="">Todos</option>
+              {TRACK_STATES.map((state) => <option key={state} value={state}>{TRACK_STATE_LABELS[state]}</option>)}
+            </select>
+          </span>
           <span className="check-row">
             <input type="checkbox" id={reviewId} checked={reviewOnly}
               onChange={(e) => onReviewOnlyChange(e.target.checked)} />

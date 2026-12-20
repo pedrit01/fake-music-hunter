@@ -171,8 +171,8 @@ function Downloads({ jobId, lists }: { jobId: string; lists: TracklistSummary[] 
   const anyOptimal = lists.some((list) => list.counts.optimal > 0);
 
   return (
-    <section className="card" aria-labelledby="downloads-title">
-      <h2 id="downloads-title" style={{ marginTop: 0 }}>Descargas</h2>
+    <section className="card">
+      <h2 style={{ marginTop: 0 }}>Descargas</h2>
       <ul className="download-list">
         {lists.map((list) => (
           <li key={list.list_idx}>
@@ -183,10 +183,14 @@ function Downloads({ jobId, lists }: { jobId: string; lists: TracklistSummary[] 
             <span className="row" style={{ gap: 8 }}>
               {list.counts.optimal > 0 ? (
                 <>
-                  <a className="button" href={api.playlistUrl(jobId, list.list_idx, "nml")} download
-                    aria-label={`Playlist de Traktor de ${list.name}`}>Traktor (.nml)</a>
-                  <a className="button" href={api.playlistUrl(jobId, list.list_idx, "m3u8")} download
-                    aria-label={`Playlist M3U8 de ${list.name}`}>M3U8</a>
+                  {/* El nombre de la lista va oculto tras el texto visible, para que el
+                      nombre accesible empiece por lo que se ve y distinga cada enlace */}
+                  <a className="button" href={api.playlistUrl(jobId, list.list_idx, "nml")} download>
+                    Traktor (.nml)<span className="visually-hidden"> de {list.name}</span>
+                  </a>
+                  <a className="button" href={api.playlistUrl(jobId, list.list_idx, "m3u8")} download>
+                    M3U8<span className="visually-hidden"> de {list.name}</span>
+                  </a>
                 </>
               ) : (
                 <span className="muted small">No hay canciones en calidad óptima</span>

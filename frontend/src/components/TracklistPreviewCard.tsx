@@ -44,9 +44,9 @@ export function TracklistPreviewCard({ preview, disabled, onMappingChange }: Pro
   );
 
   return (
-    <section className="card" aria-labelledby={`${id}-heading`}>
+    <section className="card">
       <div className="row" style={{ marginBottom: 8 }}>
-        <h2 id={`${id}-heading`} style={{ margin: 0 }}>{preview.name}</h2>
+        <h2 style={{ margin: 0 }}>{preview.name}</h2>
         <span className="muted small">{source}</span>
       </div>
       <p className="small" style={{ marginTop: 0 }}>
