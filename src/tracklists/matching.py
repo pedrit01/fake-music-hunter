@@ -149,7 +149,7 @@ class FileMatcher:
 
     def _score(self, entry: _Entry, folded_title: str, artists: list[set[str]],
                list_version: Version) -> Optional[Candidate]:
-        compatible, version_exact = _versions_compatible(entry, list_version, folded_title)
+        compatible, version_exact = _versions_compatible(entry, list_version, folded_title, artists)
         if not compatible:
             return None
         # Se compara cada parte del nombre tal cual y sin las palabras del
@@ -243,15 +243,21 @@ def _list_version(text: str) -> Version:
     return classify_version(text)
 
 
-def _versions_compatible(entry: _Entry, list_version: Version, folded_title: str) -> tuple[bool, bool]:
+def _versions_compatible(entry: _Entry, list_version: Version, folded_title: str,
+                         artists: list[set[str]]) -> tuple[bool, bool]:
     """(¿puede ser la misma canción?, ¿coincide exactamente la versión?)."""
-    named = [version for version in entry.versions if not version.neutral]
     title_words = set(folded_title.split())
     # "remix", "vip"… sueltos en el nombre que no son parte del título
     loose_markers = entry.name.loose_markers - title_words
 
     if list_version.neutral:
+        # Si la lista pide la versión original ("Original Mix"), un remix no vale
+        # aunque sea de los propios artistas
+        named = [version for version in entry.versions
+                 if not version.neutral and (list_version.text or not _is_own_version(version, artists))]
         return (not named and not loose_markers), True
+
+    named = [version for version in entry.versions if not version.neutral]
 
     wanted = list_version.key
     for version in named:
@@ -262,6 +268,16 @@ def _versions_compatible(entry: _Entry, list_version: Version, folded_title: str
     if wanted and wanted <= entry.name.words:
         return True, False
     return False, False
+
+
+def _is_own_version(version: Version, artists: list[set[str]]) -> bool:
+    """La versión lleva el nombre de los propios artistas de la lista.
+
+    "Rising (Raul Soto & Miguel Serna Remix)" es la "Rising" de Raúl Soto &
+    Miguel Serna: en las listas, el artista de un remix suele ser quien lo hace.
+    """
+    artist_words = set().union(*artists)
+    return bool(version.key) and version.key <= artist_words
 
 
 def _accepted_paths(candidates: list[Candidate], has_artist: bool) -> set[str]:

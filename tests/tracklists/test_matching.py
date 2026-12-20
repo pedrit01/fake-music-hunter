@@ -235,3 +235,33 @@ def test_artist_written_differently_is_still_a_possible_copy():
     jk_match = files.match("J.K.", "You & I", "Miguel Serna & Raúl Soto Remix")
     assert accepted_paths(jk_match) == [jk]
     assert jk_match.confidence == CONFIDENCE_SURE
+
+
+def test_remix_named_after_the_list_artists_is_their_song():
+    # La etiqueta dice "Rising (Raul Soto & Miguel Serna Remix)": es la versión de los artistas de la lista
+    folder = f"{MUSICA}/Cantaos/Miguel Serna/Raul Soto & Miguel Serna, David Max - Rising"
+    own = f"{folder}/Raul Soto & Miguel Serna - Rising.mp3"
+    other = f"{folder}/David Max - Rising.mp3"
+    tags = {own: ("Raul Soto & Miguel Serna", "Rising (Raul Soto & Miguel Serna Remix)"),
+            other: ("David MAX", "Rising (David MAX Remix)")}
+
+    match = matcher(own, other, tags=tags).match("Raúl Soto & Miguel Serna", "Rising")
+
+    assert accepted_paths(match) == [own]
+    assert match.confidence == CONFIDENCE_SURE
+
+
+def test_remix_by_another_artist_is_still_a_different_song():
+    path = f"{MUSICA}/Angerfist/Angerfist - Dominator (Miss K8 Remix).flac"
+
+    match = matcher(path).match("Angerfist", "Dominator")
+
+    assert accepted_paths(match) == []
+
+
+def test_own_remix_is_not_the_original_mix_the_list_asks_for():
+    path = f"{MUSICA}/Cantaos/Vicente Ferrer Ft. Starhoney - Close To Me (Miguel Serna & Raúl Soto Remix).flac"
+
+    match = matcher(path).match("DJ Raúl Soto & DJ Miguel Serna", "Close to Me", "Original Mix")
+
+    assert accepted_paths(match) == []
