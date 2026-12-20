@@ -9,6 +9,7 @@
 - Nueva variable `FMH_HOST_ROOT` (por defecto `/host`)
 - Las carpetas ocultas se rechazan también al navegar por la biblioteca
 - La interfaz ya no reintenta los errores 4xx de la API, así que se muestran al momento
+- Accesibilidad en la biblioteca: al navegar entre carpetas el foco pasa a la carpeta actual en vez de perderse, los errores de "Pegar ruta", "Añadir esta carpeta", "Analizar" y "Quitar" se anuncian sin perder el foco, y las migas de pan son una lista ordenada con separadores que el lector de pantalla no lee
 
 ### ⚠️ Cambios en el despliegue
 

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { api } from "../api/client";
@@ -26,6 +26,7 @@ export function LibraryFolders() {
   const [openFolderId, setOpenFolderId] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [removedNotice, setRemovedNotice] = useState<string | null>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   const folders = useQuery({ queryKey: ["library-folders"], queryFn: api.libraryFolders });
 
@@ -42,8 +43,21 @@ export function LibraryFolders() {
       setRemovedNotice(`Se ha quitado ${folder.host_path ?? folder.name} de la biblioteca. `
         + "No se ha borrado ningún archivo.");
       queryClient.invalidateQueries({ queryKey: ["library-folders"] });
+      // La fila quitada se lleva su botón "Quitar" y con él el foco: lo
+      // llevamos al título de la lista, justo encima del aviso
+      headingRef.current?.focus();
     },
   });
+
+  // Los botones no se desactivan mientras esperan, porque perderían el foco y
+  // el error no se oiría: se ignoran los clics repetidos
+  function analyze(folder: LibraryFolderEntry) {
+    if (!analyzeFolder.isPending) analyzeFolder.mutate(folder);
+  }
+
+  function remove(folder: LibraryFolderEntry) {
+    if (!removeFolder.isPending) removeFolder.mutate(folder);
+  }
 
   const hostBrowsing = health.data?.host_browsing_available ?? false;
   const list = folders.data ?? [];
@@ -58,7 +72,7 @@ export function LibraryFolders() {
     <>
       <div className="card">
         <div className="row" style={{ marginBottom: 12 }}>
-          <h2 style={{ margin: 0 }}>Tus carpetas</h2>
+          <h2 style={{ margin: 0 }} ref={headingRef} tabIndex={-1}>Tus carpetas</h2>
           <span className="spacer" />
           {hostBrowsing && (
             <button type="button" className="button-primary" onClick={() => setPickerOpen(true)}>
@@ -67,14 +81,15 @@ export function LibraryFolders() {
           )}
         </div>
 
-        {/* role="status" para que el aviso se anuncie sin mover el foco */}
+        {/* role="status" para que los avisos se anuncien sin mover el foco. El
+            contenedor está siempre en la página: así se anuncia lo que aparece dentro */}
         <div role="status">
           {removedNotice && <div className="notice notice-info">{removedNotice}</div>}
+          {analyzeFolder.isError && <div className="notice notice-error">{analyzeFolder.error.message}</div>}
+          {removeFolder.isError && <div className="notice notice-error">{removeFolder.error.message}</div>}
         </div>
         {folders.isError && <div className="notice notice-error">{folders.error.message}</div>}
         {folders.isPending && <Loading>Cargando carpetas…</Loading>}
-        {analyzeFolder.isError && <div className="notice notice-error">{analyzeFolder.error.message}</div>}
-        {removeFolder.isError && <div className="notice notice-error">{removeFolder.error.message}</div>}
 
         {folders.data && list.length === 0 && (
           <p className="muted">
@@ -86,7 +101,9 @@ export function LibraryFolders() {
         {list.length > 0 && (
           <ul className="library-folders" aria-label="Carpetas de la biblioteca">
             {list.map((folder) => (
-              <li key={folder.id} className={folder.id === openFolder?.id ? "selected" : undefined}>
+              // aria-current marca la carpeta que se está explorando abajo
+              <li key={folder.id} className={folder.id === openFolder?.id ? "selected" : undefined}
+                aria-current={folder.id === openFolder?.id || undefined}>
                 <div className="library-folder-info">
                   <strong><Icon name="folder" /> {folder.name}</strong>
                   <span className="small muted">{folder.host_path ?? "Montada en /music"}</span>
@@ -101,18 +118,16 @@ export function LibraryFolders() {
                   )}
                 </div>
                 <div className="row library-folder-actions">
-                  <button type="button" disabled={!folder.available}
-                    aria-pressed={folder.id === openFolder?.id}
-                    onClick={() => setOpenFolderId(folder.id)}>
+                  <button type="button" disabled={!folder.available} onClick={() => setOpenFolderId(folder.id)}>
                     Explorar
                   </button>
-                  <button type="button" disabled={!folder.available || analyzeFolder.isPending}
-                    onClick={() => analyzeFolder.mutate(folder)}>
+                  <button type="button" disabled={!folder.available}
+                    aria-disabled={analyzeFolder.isPending || undefined} onClick={() => analyze(folder)}>
                     Analizar
                   </button>
                   {!folder.fixed && (
-                    <button type="button" className="button-danger" disabled={removeFolder.isPending}
-                      onClick={() => removeFolder.mutate(folder)}>
+                    <button type="button" className="button-danger"
+                      aria-disabled={removeFolder.isPending || undefined} onClick={() => remove(folder)}>
                       Quitar
                     </button>
                   )}
