@@ -138,9 +138,18 @@ git push origin Version-2.2.0
 # 3. Crear la release con las notas (y el .exe de Windows si se ha compilado)
 gh release create Version-2.2.0 --title "Fake Music Hunter 2.2.0" --notes-file RELEASE_NOTES.md \
   fake-music-hunter-v2.2.0-windows.exe
+
+# 4. Avanzar develop hasta main y volver a ella
+git checkout develop
+git merge --ff-only main
+git push origin develop
 ```
 
 Las notas de cada versión están en `RELEASE_NOTES.md` (bloque de instalación + entrada del CHANGELOG): úsalo como `--notes-file`.
+
+El paso 4 hace falta porque la etiqueta está en el commit de merge de `main`, que no está en `develop`. Sin él, `develop` y las ramas que salen de ella no ven la versión publicada: `git describe --tags` devolvería la versión anterior más N commits, y `git log Version-X.Y.Z..develop` mostraría cambios que ya están publicados. Como `develop` es antecesora de `main`, el avance rápido solo mueve el puntero: no crea commits ni reescribe historial. Si `--ff-only` falla, es que alguien ha subido algo a `develop` después de fusionarla en `main`; en ese caso, usa `git merge main` sin `--ff-only`.
+
+Las ramas nuevas se crean siempre desde `develop`, no desde `main`.
 
 ### Publicar la imagen en GHCR
 
