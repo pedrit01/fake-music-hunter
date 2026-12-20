@@ -265,3 +265,21 @@ def test_own_remix_is_not_the_original_mix_the_list_asks_for():
     match = matcher(path).match("DJ Raúl Soto & DJ Miguel Serna", "Close to Me", "Original Mix")
 
     assert accepted_paths(match) == []
+
+
+def test_dropped_g_and_explicit_original_mix():
+    folder = (f"{MUSICA}/Cantaos/Miguel Serna/PS-0043-MX MASTER Dj Raul Soto & Dj Miguel Serna Ft. Jordan James"
+              " - Living On A Prayer")
+    remix = (f"{folder}/Dj Raul Soto & Dj Miguel Serna Feat Jordan James - Living On A Prayer"
+             " (Raul Soto & Miguel Serna Mix) (PASSWORD043).MP3")
+    original = (f"{folder}/Dj Raul Soto & Dj Miguel Serna Feat Jordan James - Living On A Prayer"
+                " (Original Mix) (PASSWORD043).MP3")
+    tags = {remix: ("DJ Raul Soto And DJ Miguel Serna Ft. Jordan James",
+                    "Living On A Prayer (Raul Soto And Miguel Serna Remix)"),
+            original: ("DJ Raul Soto And DJ Miguel Serna Ft. Jordan James", "Living On A Prayer (Original Mix)")}
+
+    match = matcher(remix, original, tags=tags).match("Jordan James", "Livin’ on a Prayer",
+                                                       "Miguel Serna & Raúl Soto Remix")
+
+    assert accepted_paths(match) == [remix]
+    assert match.confidence == CONFIDENCE_SURE

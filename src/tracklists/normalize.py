@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 # Apóstrofos y acentos sueltos: se quitan sin dejar espacio ("When You’re" → "when youre")
 _APOSTROPHES = re.compile(r"[’'´`‘]")
+# "Livin’", "Rockin'": la g que se come el apóstrofo, para que coincida con "Living"
+_DROPPED_G = re.compile(r"(?<=[a-z]in)[’'´`‘](?![a-z])")
 _NOT_ALNUM = re.compile(r"[^0-9a-z]+")
 
 # Palabras que convierten un paréntesis en una versión de la canción
@@ -71,6 +73,8 @@ _SEGMENT_SEPARATOR = re.compile(r"\s+[-–—]\s+|_-_|\s[-–—]|[-–—]\s")
 def fold(text: str) -> str:
     """Minúsculas, sin tildes ni signos, con un solo espacio entre palabras.
 
+    "Livin’" se escribe "living", como en la mayoría de los nombres de archivo.
+
     `rmx` se escribe como `remix` y `&` como `and`, para que las formas
     habituales de escribir lo mismo coincidan.
     """
@@ -78,7 +82,8 @@ def fold(text: str) -> str:
         return ""
     decomposed = unicodedata.normalize("NFKD", str(text))
     without_accents = "".join(char for char in decomposed if not unicodedata.combining(char))
-    lowered = _APOSTROPHES.sub("", without_accents.lower()).replace("&", " and ")
+    lowered = _DROPPED_G.sub("g", without_accents.lower())
+    lowered = _APOSTROPHES.sub("", lowered).replace("&", " and ")
     words = _NOT_ALNUM.sub(" ", lowered).split()
     return " ".join("remix" if word in ("rmx", "remixed") else word for word in words)
 

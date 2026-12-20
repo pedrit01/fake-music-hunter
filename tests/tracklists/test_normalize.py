@@ -95,3 +95,9 @@ def test_split_artists():
     assert split_artists("Raúl Soto & Miguel Serna presents Rodri DJota")[:3] == [
         "raul soto", "miguel serna", "rodri djota"]
     assert split_artists("") == []
+
+
+def test_dropped_g_apostrophe_is_restored():
+    assert fold("Livin’ on a Prayer") == "living on a prayer"
+    assert fold("Rockin' All Over") == "rocking all over"
+    assert fold("Brain's Rock 'n' Roll") == "brains rock n roll"

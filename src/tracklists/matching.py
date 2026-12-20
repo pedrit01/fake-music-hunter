@@ -263,9 +263,16 @@ def _versions_compatible(entry: _Entry, list_version: Version, folded_title: str
     for version in named:
         if wanted and len(wanted & version.key) / len(wanted) >= MIN_VERSION_OVERLAP:
             return True, True
-    # La versión puede estar en el nombre sin paréntesis:
-    # "Distortion_Fear_2019_Remaster_Reactor_&_Raoul_Remix"
-    if wanted and wanted <= entry.name.words:
+    if not wanted:
+        return False, False
+    # Las palabras de la versión pueden estar en el texto de la del archivo
+    # aunque su clave sea otra: "Remix" en "(Rmx 07)"
+    if any(wanted <= set(words(version.text)) for version in named):
+        return True, False
+    # O en el nombre sin paréntesis: "Distortion_Fear_2019_Remaster_Reactor_&_Raoul_Remix".
+    # Solo si el archivo no declara versión: en "Raul Soto & Miguel Serna -
+    # Living On A Prayer (Original Mix)" esas palabras son el artista
+    if not entry.versions and wanted <= entry.name.words:
         return True, False
     return False, False
 
