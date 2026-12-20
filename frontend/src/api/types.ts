@@ -15,7 +15,10 @@ export const ACTIVE_STATUSES: JobStatus[] = ["queued", "running"];
 export interface Health {
   status: string;
   version: string;
+  /** Hay alguna carpeta de la biblioteca disponible o zonas del host para añadirlas. */
   library_available: boolean;
+  /** Hay zonas del host (discos, carpeta de usuario) montadas para explorar. */
+  host_browsing_available: boolean;
   max_upload_mb: number;
 }
 
@@ -26,10 +29,30 @@ export interface LibraryFolder {
   audio_files: Record<string, number>;
 }
 
+/**
+ * Carpeta del host al explorar. Las rutas son las del Mac ("/Volumes/Disco");
+ * path "" es la lista de zonas de partida, y su parent es null.
+ */
+export type HostFolder = LibraryFolder;
+
+/** Carpeta de la biblioteca: la fija /music o una añadida desde la web. */
+export interface LibraryFolderEntry {
+  id: string;
+  name: string;
+  /** Ruta del host; null en la carpeta fija /music. */
+  host_path: string | null;
+  available: boolean;
+  fixed: boolean;
+}
+
 export interface LibraryJobParams {
+  /** Carpeta de la biblioteca; sin ella, /music. */
+  folder_id?: string;
   path: string;
   recursive: boolean;
   formats: string[];
+  /** Ruta del host analizada; solo en trabajos sobre carpetas añadidas. */
+  host_path?: string;
 }
 
 export interface UploadJobParams {

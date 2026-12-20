@@ -1,9 +1,20 @@
 # Ejemplo de despliegue con Docker Compose.
 #
-#   MUSIC_DIR=/ruta/a/tu/musica docker compose up -d
+#   docker compose up -d
 #
-# Después abre http://localhost:8000. La carpeta de música se monta en solo
-# lectura; ./data guarda la base de datos con el historial de análisis.
+# Después abre http://localhost:8000 y, en la pestaña "Biblioteca", pulsa
+# "Añadir carpeta" para elegir las carpetas que quieras analizar.
+#
+# Tus discos externos y tu carpeta de usuario se montan en solo lectura bajo
+# /host, con la misma ruta que en el host: así la web muestra las rutas reales
+# (/Volumes/Disco/Musica) y nunca puede escribir en ellas. Quita una de las dos
+# líneas si no quieres que se pueda explorar esa zona. En Linux, los discos
+# suelen estar en /media: FMH_DISKS_DIR=/media docker compose up -d
+#
+# Opcional, la biblioteca clásica: MUSIC_DIR=/ruta/a/tu/musica docker compose up -d
+# la monta en /music y aparece en la web como una carpeta fija.
+#
+# ./data guarda la base de datos con el historial y la lista de carpetas.
 services:
   fake-music-hunter:
     build: .
@@ -15,7 +26,10 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
-      - "${MUSIC_DIR:?Define MUSIC_DIR con la ruta de tu carpeta de música}:/music:ro"
+      - "${FMH_DISKS_DIR:-/Volumes}:/host${FMH_DISKS_DIR:-/Volumes}:ro"
+      - "${HOME}:/host${HOME}:ro"
+      # Sin MUSIC_DIR se monta /dev/null: /music no es una carpeta y no aparece
+      - "${MUSIC_DIR:-/dev/null}:/music:ro"
       - ./data:/data
     environment:
       # Archivos analizándose a la vez; cada uno usa unos 200-300 MB de RAM.

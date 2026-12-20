@@ -112,7 +112,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 /* El padding vertical da una zona de toque de 24 px sin cambiar el aspecto de enlace */
 .link-button { border: none; background: none; padding: 4px 2px; min-height: 24px; color: var(--accent); }
 
-input[type="search"], select {
+input[type="search"], input[type="text"], select {
   font: inherit;
   color: var(--text);
   background: var(--surface);
@@ -385,3 +385,35 @@ td.number, th.number { text-align: right; white-space: nowrap; }
   progress.progress { --progress-indeterminate-duration: 10s; }
   progress.spinner { --spinner-duration: 4s; }
 }
+
+
+/* --- Carpetas de la biblioteca --- */
+
+.library-folders { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius); }
+.library-folders li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 14px; }
+.library-folders li + li { border-top: 1px solid var(--border); }
+.library-folders li.selected { background: var(--surface-muted); }
+.library-folder-info { display: flex; flex-direction: column; gap: 2px; flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+.library-folder-actions { gap: 8px; }
+.code-block { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; overflow-x: auto; font-family: var(--mono); font-size: 0.85rem; }
+
+/* --- Explorador del host (diálogo modal) --- */
+
+.folder-picker {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 20px 24px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+/* Sin esto, desplazarse sobre el fondo o dentro del diálogo mueve la página de detrás */
+.folder-picker:modal { overscroll-behavior: contain; }
+.folder-picker::backdrop { background: rgb(0 0 0 / 0.45); overflow: hidden; overscroll-behavior: contain; }
+.folder-picker h1 { font-size: 1.25rem; }
+.paste-path { margin-bottom: 12px; }
+.paste-path label { display: block; font-weight: 600; margin-bottom: 4px; }
+.paste-path input { flex: 1; font-family: var(--mono); }
+.field-error { color: var(--fake); margin: 6px 0 0; }
+.dialog-actions { justify-content: flex-end; margin-top: 8px; }

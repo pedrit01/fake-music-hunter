@@ -1,5 +1,20 @@
 # 📝 Changelog - Fake Music Hunter
 
+## Sin publicar
+
+### 🚀 Nuevas Características
+
+- 📂 **Carpetas de la biblioteca desde la web**: el botón "Añadir carpeta" abre un explorador de tus discos y tu carpeta de usuario (con las rutas reales del Mac) y un campo para pegar una ruta copiada del Finder. Las carpetas se analizan en su sitio, se guardan en SQLite y se pueden quitar sin borrar archivos ni historial. Las carpetas de un disco desconectado aparecen como "No disponible"
+- API: `GET /api/host`, `GET/POST /api/library/folders`, `DELETE /api/library/folders/{id}`, y `folder_id` en `GET /api/library` y `POST /api/jobs` (por defecto `music`, así que los clientes actuales siguen funcionando). `GET /api/health` añade `host_browsing_available`
+- Nueva variable `FMH_HOST_ROOT` (por defecto `/host`)
+- Las carpetas ocultas se rechazan también al navegar por la biblioteca
+- La interfaz ya no reintenta los errores 4xx de la API, así que se muestran al momento
+
+### ⚠️ Cambios en el despliegue
+
+- `docker-compose.yml` monta por defecto `/Volumes` (o `FMH_DISKS_DIR`) y tu carpeta de usuario en solo lectura bajo `/host`. **`MUSIC_DIR` deja de ser obligatoria**: si la defines, se sigue montando en `/music` y aparece como carpeta fija
+- La imagen ya no crea `/music`: sin montaje, la carpeta fija no aparece
+
 ## Versión 2.1.0 - Docker e Interfaz Web (22 Nov 2026)
 
 ### 🚀 Nuevas Características

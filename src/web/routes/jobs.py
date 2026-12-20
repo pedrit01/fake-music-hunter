@@ -44,16 +44,24 @@ async def create_library_job(
     store: JobStore = Depends(get_store),
     manager: JobManager = Depends(get_manager),
 ) -> dict:
-    folder = resolve_library_folder(settings, request.path)
+    resolved = resolve_library_folder(settings, store, request.folder_id, request.path)
     formats = _normalize_formats(request.formats)
-    library_root = settings.library_root
+    root = resolved.root
 
+    # Los archivos se analizan en su sitio; las rutas que se muestran son
+    # relativas a la carpeta de la biblioteca
     def list_files():
-        for path in iter_library_files(library_root, folder, request.recursive, formats):
-            yield FileToAnalyze(path=path, display_path=relative_to_library(library_root, path))
+        for path in iter_library_files(root, resolved.folder, request.recursive, formats):
+            yield FileToAnalyze(path=path, display_path=relative_to_library(root, path))
 
-    params = {"path": relative_to_library(library_root, folder),
+    params = {"path": relative_to_library(root, resolved.folder),
               "recursive": request.recursive, "formats": formats}
+    # En las carpetas añadidas guardamos también la ruta del host, para
+    # mostrarla aunque luego se quite la carpeta. Los trabajos sobre /music
+    # conservan los mismos parámetros que antes.
+    if resolved.host_path is not None:
+        params["folder_id"] = request.folder_id
+        params["host_path"] = resolved.host_path
     job = store.create_job(SOURCE_LIBRARY, params)
     manager.start(job["id"], list_files)
     return job

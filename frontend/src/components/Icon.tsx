@@ -1,5 +1,5 @@
 /** Iconos SVG propios: se ven igual en todos los sistemas, a diferencia de los emojis. */
-export type IconName = "music" | "folder" | "arrow-up" | "x" | "chevron-up";
+export type IconName = "music" | "folder" | "arrow-up" | "x" | "chevron-up" | "plus";
 
 // Trazos de 24 × 24 con línea de 2 px, al estilo de los iconos de interfaz habituales
 const PATHS: Record<IconName, string> = {
@@ -8,6 +8,7 @@ const PATHS: Record<IconName, string> = {
   "arrow-up": "M12 19V5M5 12l7-7 7 7",
   x: "M18 6 6 18M6 6l12 12",
   "chevron-up": "m18 15-6-6-6 6",
+  plus: "M12 5v14M5 12h14",
 };
 
 /**

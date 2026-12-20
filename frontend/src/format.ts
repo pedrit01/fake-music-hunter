@@ -61,6 +61,8 @@ export function describeSource(job: Job): string {
     const folder = commonTopFolder(files);
     return folder ? `Subida de la carpeta "${folder}" (${count})` : `Subida de ${count}`;
   }
+  // Las carpetas añadidas guardan la ruta del host, que se sigue viendo aunque se quiten
+  if (job.params.host_path) return `Carpeta: ${job.params.host_path}`;
   const path = job.params.path ? job.params.path : "Biblioteca completa";
   return `Carpeta: ${path}`;
 }

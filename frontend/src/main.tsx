@@ -4,13 +4,19 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router-dom";
 
 import App from "./App";
+import { ApiError } from "./api/client";
 import "./styles.css";
 
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // Si la API falla, reintentamos y mientras tanto mostramos los datos que ya teníamos
-      retry: 3,
+      // Si la API falla, reintentamos y mientras tanto mostramos los datos que ya teníamos.
+      // Los errores 4xx (ruta no válida, carpeta inexistente…) no se arreglan
+      // reintentando: se muestran en cuanto llegan.
+      retry: (failureCount, error) => {
+        const isClientError = error instanceof ApiError && error.status >= 400 && error.status < 500;
+        return !isClientError && failureCount < 3;
+      },
       refetchOnWindowFocus: false,
     },
   },

@@ -1,7 +1,8 @@
 // Llamadas a la API de Fake Music Hunter.
 
 import type {
-  AnalysisResult, Health, Job, LibraryFolder, LibraryJobParams, Page, ResultFilters,
+  AnalysisResult, Health, HostFolder, Job, LibraryFolder, LibraryFolderEntry, LibraryJobParams, Page,
+  ResultFilters,
 } from "./types";
 import type { PickedFile } from "../folderFiles";
 
@@ -58,7 +59,32 @@ function withQuery(path: string, params: Record<string, QueryValue>): string {
 export const api = {
   health: () => request<Health>("/api/health", undefined, HEALTH_TIMEOUT_MS),
 
-  library: (path: string) => request<LibraryFolder>(withQuery("/api/library", { path })),
+  library: (folderId: string, path: string) =>
+    request<LibraryFolder>(withQuery("/api/library", { folder_id: folderId, path })),
+
+  /** Explora las zonas del host. Sin ruta, devuelve las zonas de partida. */
+  host: (hostPath = "") => request<HostFolder>(withQuery("/api/host", { path: hostPath })),
+
+  libraryFolders: () => request<LibraryFolderEntry[]>("/api/library/folders"),
+
+  addLibraryFolder: (hostPath: string) =>
+    request<LibraryFolderEntry>("/api/library/folders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ host_path: hostPath }),
+    }),
+
+  removeLibraryFolder: async (id: string) => {
+    // 204 sin cuerpo: no se puede usar request(), que lee JSON
+    let response: Response;
+    try {
+      response = await fetch(`/api/library/folders/${encodeURIComponent(id)}`,
+        { method: "DELETE", signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS) });
+    } catch {
+      throw new ApiError(0, "No se puede conectar con el servidor");
+    }
+    if (!response.ok) throw new ApiError(response.status, await readErrorMessage(response));
+  },
 
   createLibraryJob: (params: LibraryJobParams) =>
     request<Job>("/api/jobs", {

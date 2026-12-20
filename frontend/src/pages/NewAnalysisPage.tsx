@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { LibraryBrowser } from "../components/LibraryBrowser";
+import { LibraryFolders } from "../components/LibraryFolders";
 import { UploadPanel } from "../components/UploadPanel";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 
@@ -38,7 +38,7 @@ export function NewAnalysisPage() {
       </div>
       {/* Los dos paneles siguen montados: así no se pierde la lista de archivos al cambiar de pestaña */}
       <div role="tabpanel" aria-labelledby="tab-library" hidden={tab !== "library"}>
-        <LibraryBrowser />
+        <LibraryFolders />
       </div>
       <div role="tabpanel" aria-labelledby="tab-upload" hidden={tab !== "upload"}>
         <UploadPanel />
