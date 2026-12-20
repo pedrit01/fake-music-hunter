@@ -119,7 +119,7 @@ Tests: `test_detector.py` uses hand-built analysis dicts. `test_service.py` gene
 
 ## Reference docs
 
-- `openspec/specs/` holds the current specs (analysis-jobs, audio-analysis-core, container-runtime, web-ui). Plan new changes with OpenSpec under `openspec/changes/`. Finished changes go to `openspec/changes/archive/`.
+- `openspec/specs/` holds the current specs (analysis-jobs, audio-analysis-core, container-runtime, library-folders, web-ui). Plan new changes with OpenSpec under `openspec/changes/`. Finished changes go to `openspec/changes/archive/`.
 - `ALGORITHM.md` has the algorithm rationale, diagrams and pseudocode.
 - `TESTING.md` covers how to check results against Spek spectrograms.
 - `CHANGELOG.md` records the v1 → v2 accuracy figures.
