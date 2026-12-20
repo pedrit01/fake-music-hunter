@@ -1,20 +1,55 @@
 # 📝 Changelog - Fake Music Hunter
 
-## Sin publicar
+## Versión 2.2.0 - Carpetas de la biblioteca desde la web (20 Dic 2026)
 
 ### 🚀 Nuevas Características
 
-- 📂 **Carpetas de la biblioteca desde la web**: el botón "Añadir carpeta" abre un explorador de tus discos y tu carpeta de usuario (con las rutas reales del Mac) y un campo para pegar una ruta copiada del Finder. Las carpetas se analizan en su sitio, se guardan en SQLite y se pueden quitar sin borrar archivos ni historial. Las carpetas de un disco desconectado aparecen como "No disponible"
-- API: `GET /api/host`, `GET/POST /api/library/folders`, `DELETE /api/library/folders/{id}`, y `folder_id` en `GET /api/library` y `POST /api/jobs` (por defecto `music`, así que los clientes actuales siguen funcionando). `GET /api/health` añade `host_browsing_available`
-- Nueva variable `FMH_HOST_ROOT` (por defecto `/host`)
-- Las carpetas ocultas se rechazan también al navegar por la biblioteca
+#### Carpetas de la biblioteca desde la web
+- 📂 **Añadir carpeta**: un explorador de tus discos y tu carpeta de usuario, con las rutas reales del Mac (`/Volumes/Disco/Musica`), y un campo **"Pegar ruta"** para la ruta copiada del Finder (⌥⌘C)
+- Las carpetas se analizan **en su sitio**, sin copiarlas ni subirlas, y siempre en solo lectura
+- La lista de carpetas se guarda en SQLite y sobrevive a reinicios. **Quitar** una carpeta no borra archivos ni análisis, y el historial conserva su ruta
+- Las carpetas de un disco desconectado aparecen como **"No disponible"** y vuelven solas al reconectarlo, sin reiniciar el contenedor
+- Las carpetas ocultas (`.ssh`, `.config`…) y `Library`/`Applications` de la carpeta de usuario no se muestran ni se pueden añadir. Las ocultas se rechazan también al navegar por la biblioteca
+- Si el contenedor no tiene nada montado, la web muestra las líneas exactas que hay que añadir al `docker-compose.yml`
+
+#### Subida de carpetas
+- 📁 **"Elegir carpeta"** y arrastrar una carpeta a la zona de subida recorren todas sus subcarpetas. Lo que no es audio (portadas, `.cue`, `.log`) y los ocultos de macOS (`.DS_Store`, `._*`) se ignoran y solo se cuentan
+- Los resultados muestran la ruta relativa dentro de la carpeta (`Disco/CD1/01.flac`), y el historial describe la subida como `Subida de la carpeta "Disco" (12 archivos)`
+- La lista de archivos muestra el total y su tamaño y evita duplicados. Una subida admite hasta 1000 archivos; para colecciones mayores, la web remite a la pestaña "Biblioteca"
+
+#### Interfaz
+- 🎨 **Modo claro y oscuro** con `light-dark()` y `color-scheme`, de modo que los controles nativos también cambian de tema
+- ⏱️ Barras de progreso nativas (`<progress>`), con estado indeterminado mientras no se sabe cuánto falta y un único anuncio al terminar el análisis, en lugar de uno por archivo
+- 📊 Tablas con cabecera fija, ordenación accesible (el lector de pantalla anuncia el nuevo orden) y adaptación al ancho con container queries
+- ⌨️ Pestañas navegables con las flechas del teclado (`focusgroup`, con un polyfill que solo se carga en los navegadores que no lo soportan)
+- ♿ **Accesibilidad en la biblioteca**: al navegar entre carpetas, el foco pasa a la carpeta actual en vez de perderse. Los errores de "Pegar ruta", "Añadir esta carpeta", "Analizar" y "Quitar" se anuncian sin perder el foco, y las migas de pan son una lista ordenada con separadores que el lector de pantalla no lee
 - La interfaz ya no reintenta los errores 4xx de la API, así que se muestran al momento
-- Accesibilidad en la biblioteca: al navegar entre carpetas el foco pasa a la carpeta actual en vez de perderse, los errores de "Pegar ruta", "Añadir esta carpeta", "Analizar" y "Quitar" se anuncian sin perder el foco, y las migas de pan son una lista ordenada con separadores que el lector de pantalla no lee
+
+#### API HTTP
+- Nuevos endpoints: `GET /api/host` (explorar las zonas del host), `GET/POST /api/library/folders` y `DELETE /api/library/folders/{id}`
+- `GET /api/library` y `POST /api/jobs` aceptan `folder_id` (por defecto `music`, así que los clientes actuales siguen funcionando). Los trabajos sobre carpetas añadidas guardan `host_path` en `params`
+- `GET /api/health` añade `host_browsing_available`, y `library_available` pasa a ser verdadero si hay alguna carpeta disponible o zonas del host desde las que añadirlas
+- Nueva variable `FMH_HOST_ROOT` (por defecto `/host`)
 
 ### ⚠️ Cambios en el despliegue
 
 - `docker-compose.yml` monta por defecto `/Volumes` (o `FMH_DISKS_DIR`) y tu carpeta de usuario en solo lectura bajo `/host`. **`MUSIC_DIR` deja de ser obligatoria**: si la defines, se sigue montando en `/music` y aparece como carpeta fija
 - La imagen ya no crea `/music`: sin montaje, la carpeta fija no aparece
+- En Linux, indica dónde están los discos con `FMH_DISKS_DIR=/media docker compose up -d`
+
+### 🐛 Correcciones de Bugs
+
+- ✅ Contraste insuficiente de los botones en modo oscuro
+
+### 🧪 Tests
+
+- 95 tests (62 en la 2.1.0): rutas del host y confinamiento (`..`, rutas relativas, carpetas ocultas, enlaces simbólicos que salen de la zona), carpetas de la biblioteca, exploración del host y subida de carpetas
+- Verificado con Playwright contra el `docker compose` real: añadir una carpeta de un disco externo, analizarla en su sitio sin copiar audio a `./data`, quitarla conservando el historial, y el foco y los anuncios de la pestaña "Biblioteca"
+
+### 📚 Documentación
+
+- README reescrito para Docker y la web: inicio rápido con la imagen de GHCR, diagrama de arquitectura y la nueva sección "Añadir tus carpetas desde la web", con su aviso de seguridad y la nota para Linux
+- Guía de contribución actualizada a la arquitectura actual y al desarrollo solo con Docker
 
 ## Versión 2.1.0 - Docker e Interfaz Web (22 Nov 2026)
 

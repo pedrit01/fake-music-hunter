@@ -46,7 +46,7 @@ Solo necesitas [Docker](https://docs.docker.com/get-docker/). La imagen está pu
 docker run -d --name fake-music-hunter -p 127.0.0.1:8000:8000 \
   -v "/ruta/a/tu/musica":/music:ro \
   -v fmh-data:/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.1.0
+  ghcr.io/pedrit01/fake-music-hunter:2.2.0
 ```
 
 Abre **http://localhost:8000**, elige una carpeta de tu biblioteca y pulsa "Analizar".
@@ -81,15 +81,15 @@ La imagen incluye la interfaz web, la API y la CLI. No hace falta instalar Pytho
 ### Imagen publicada
 
 ```bash
-docker pull ghcr.io/pedrit01/fake-music-hunter:2.1.0
+docker pull ghcr.io/pedrit01/fake-music-hunter:2.2.0
 
 docker run -d --name fake-music-hunter -p 127.0.0.1:8000:8000 \
   -v "/ruta/a/tu/musica":/music:ro \
   -v fmh-data:/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.1.0
+  ghcr.io/pedrit01/fake-music-hunter:2.2.0
 ```
 
-Hay una etiqueta por versión (`2.1.0`) y `latest`. Para actualizar, descarga la etiqueta nueva, borra el contenedor (`docker rm -f fake-music-hunter`) y vuelve a crearlo: el historial sigue en el volumen `fmh-data`.
+Hay una etiqueta por versión (`2.2.0`) y `latest`. Para actualizar, descarga la etiqueta nueva, borra el contenedor (`docker rm -f fake-music-hunter`) y vuelve a crearlo: el historial sigue en el volumen `fmh-data`.
 
 ### Con Docker Compose
 
@@ -98,7 +98,7 @@ Hay una etiqueta por versión (`2.1.0`) y `latest`. Para actualizar, descarga la
 ```bash
 git clone https://github.com/pedrit01/fake-music-hunter.git
 cd fake-music-hunter
-git checkout Version-2.1.0   # opcional: fija la versión
+git checkout Version-2.2.0   # opcional: fija la versión
 
 docker compose up -d
 ```
@@ -146,7 +146,7 @@ Con `docker run`, monta tú mismo las zonas con la misma ruta bajo `/host`:
 docker run -d --name fake-music-hunter -p 127.0.0.1:8000:8000 \
   -v /Volumes:/host/Volumes:ro -v "$HOME":"/host$HOME":ro \
   -v fmh-data:/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.1.0
+  ghcr.io/pedrit01/fake-music-hunter:2.2.0
 ```
 
 ### Construir la imagen
@@ -164,7 +164,7 @@ El mismo contenedor ejecuta la CLI con `cli` seguido de sus [opciones](#opciones
 
 ```bash
 docker run --rm -v "/ruta/a/tu/musica":/music:ro -v "$PWD/output":/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.1.0 cli -p /music -o /data/reporte.csv -j /data/reporte.json
+  ghcr.io/pedrit01/fake-music-hunter:2.2.0 cli -p /music -o /data/reporte.csv -j /data/reporte.json
 ```
 
 ### Volúmenes
@@ -207,7 +207,7 @@ La CLI analiza una carpeta, muestra el resultado en la consola y, si se pide, gu
 
 ```bash
 # Con Docker (ver "Modo CLI en Docker")
-docker run --rm -v "/ruta/a/tu/musica":/music:ro ghcr.io/pedrit01/fake-music-hunter:2.1.0 cli -p /music
+docker run --rm -v "/ruta/a/tu/musica":/music:ro ghcr.io/pedrit01/fake-music-hunter:2.2.0 cli -p /music
 
 # Con el ejecutable de Windows (descárgalo de Releases)
 .\fake-music-hunter.exe -p "C:\Music"
@@ -232,7 +232,7 @@ python -m src.main -p "/ruta/a/tu/musica"
 ### Ejemplo de salida
 
 ```
-Fake Music Hunter v2.1.0
+Fake Music Hunter v2.2.0
 ══════════════════════════════════════════════════
 
 📁 Escaneando: C:\Music\Albums
