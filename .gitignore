@@ -58,3 +58,6 @@ frontend/dist/
 
 # Datos de docker compose (base de datos e historial)
 data/
+
+# Examples
+examples/
