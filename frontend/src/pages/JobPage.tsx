@@ -5,9 +5,10 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { Classification, Job } from "../api/types";
 import { StatusBadge } from "../components/Badges";
+import { Loading, ProgressBar } from "../components/Progress";
 import { ResultsTable } from "../components/ResultsTable";
 import { Summary } from "../components/Summary";
-import { describeSource, formatDate, STATUS_LABELS } from "../format";
+import { describeSource, formatCount, formatDate, STATUS_LABELS } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { isActive, useLiveJob } from "../hooks/useLiveJob";
 
@@ -26,6 +27,13 @@ function jobTitle(job: Job | undefined): string {
   return STATUS_LABELS[job.status];
 }
 
+/** Lo que se anuncia a los lectores de pantalla cuando el trabajo termina. */
+function finishedMessage(job: Job): string {
+  if (isActive(job)) return "";
+  const counts = `${formatCount(job.processed)} de ${formatCount(job.total)} archivos analizados`;
+  return `Análisis ${STATUS_LABELS[job.status].toLowerCase()}: ${counts}`;
+}
+
 export function JobPage() {
   const { jobId = "" } = useParams();
   const job = useLiveJob(jobId);
@@ -38,7 +46,7 @@ export function JobPage() {
     onSuccess: (updated) => queryClient.setQueryData(["job", jobId], updated),
   });
 
-  if (job.isPending) return <p className="muted">Cargando análisis…</p>;
+  if (job.isPending) return <Loading>Cargando análisis…</Loading>;
   if (job.isError && !job.data) {
     return (
       <div className="notice notice-error">
@@ -49,7 +57,6 @@ export function JobPage() {
 
   const data = job.data;
   const active = isActive(data);
-  const fraction = data.total > 0 ? data.processed / data.total : 0;
 
   return (
     <>
@@ -67,8 +74,11 @@ export function JobPage() {
 
       <div className="card">
         <div className="row" style={{ marginBottom: 8 }}>
-          <strong aria-live="polite">
-            {data.status === "queued" ? "Preparando la lista de archivos…" : `${data.processed} de ${data.total} archivos analizados`}
+          {/* Sin aria-live: anunciaría cada archivo. El fin se anuncia en el aviso de abajo. */}
+          <strong>
+            {data.status === "queued"
+              ? "Preparando la lista de archivos…"
+              : `${formatCount(data.processed)} de ${formatCount(data.total)} archivos analizados`}
           </strong>
           <span className="spacer" />
           {active && (
@@ -79,9 +89,10 @@ export function JobPage() {
           <a className="button" href={api.reportUrl(jobId, "csv")} download>Descargar CSV</a>
           <a className="button" href={api.reportUrl(jobId, "json")} download>Descargar JSON</a>
         </div>
-        <div className="progress" role="progressbar" aria-label="Progreso del análisis" aria-valuemin={0} aria-valuemax={data.total} aria-valuenow={data.processed}>
-          <div className="progress-bar" style={{ width: `${fraction * 100}%` }} />
-        </div>
+        {/* Mientras se prepara la lista aún no hay total: barra indeterminada */}
+        <ProgressBar label="Progreso del análisis"
+          value={data.status === "queued" ? undefined : data.processed} max={Math.max(data.total, 1)} />
+        <p className="visually-hidden" role="status">{finishedMessage(data)}</p>
       </div>
 
       <div className="card">

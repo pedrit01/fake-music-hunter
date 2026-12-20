@@ -8,9 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from src.web.paths import PathOutsideLibrary, iter_library_files, safe_resolve
+from src.web.paths import (PathOutsideLibrary, describe_host_folder, describe_host_zones,
+                           host_to_container, host_zones, iter_library_files, safe_resolve)
 from src.web.settings import Settings
-from src.web.store import JobStore
+from src.web.store import FolderAlreadyExists, JobStore
 
 
 # --- Configuración ----------------------------------------------------------
@@ -23,6 +24,7 @@ def test_settings_defaults(monkeypatch):
     settings = Settings()
 
     assert settings.library_root == Path("/music")
+    assert settings.host_root == Path("/host")
     assert settings.data_dir == Path("/data")
     assert settings.port == 8000
     assert settings.max_upload_mb == 500
@@ -43,6 +45,20 @@ def test_settings_from_environment(monkeypatch, tmp_path):
     assert settings.max_upload_bytes == 50 * 1024 * 1024
     assert settings.retention_days == 7
     assert settings.library_available
+
+
+def test_settings_host_root(monkeypatch, tmp_path, host):
+    monkeypatch.setenv("FMH_HOST_ROOT", str(host))
+    assert Settings().host_root == host
+    assert Settings().host_browsing_available
+
+    monkeypatch.setenv("FMH_HOST_ROOT", str(tmp_path / "no-existe"))
+    assert not Settings().host_browsing_available
+
+    empty = tmp_path / "vacia"
+    empty.mkdir()
+    monkeypatch.setenv("FMH_HOST_ROOT", str(empty))
+    assert not Settings().host_browsing_available
 
 
 # --- Persistencia -------------------------------------------------------------
@@ -211,3 +227,86 @@ def test_scan_skips_files_linked_from_outside(library, tmp_path):
 
     assert "enlace.flac" not in found
     assert sorted(found) == ["buena.flac", "fake.flac", "sospechoso.mp3", "suelta.wav"]
+
+
+def test_safe_resolve_rejects_hidden_folders(library):
+    (library / ".oculta").mkdir()
+    (library / "enlace-oculta").symlink_to(library / ".oculta")
+
+    for bad_path in (".oculta", "Albums/.cache", "enlace-oculta"):
+        with pytest.raises(PathOutsideLibrary):
+            safe_resolve(library, bad_path)
+
+
+# --- Zonas del host ---------------------------------------------------------------
+
+def test_host_zones_descend_through_single_child_folders(host):
+    # /Users solo contiene "ana", así que la zona es /Users/ana
+    assert host_zones(host) == [(host / "Users" / "ana").resolve(), (host / "Volumes").resolve()]
+    zones = describe_host_zones(host)
+    assert [d["path"] for d in zones["directories"]] == ["/Users/ana", "/Volumes"]
+    assert zones["parent"] is None
+
+
+def test_host_zones_without_host_root(tmp_path):
+    assert host_zones(tmp_path / "no-existe") == []
+
+
+def test_host_to_container_translates_paths(host):
+    assert host_to_container(host, "/Volumes/Disco/Musica") == (host / "Volumes/Disco/Musica").resolve()
+    # Un disco desconectado sigue siendo una ruta válida dentro de la zona
+    assert host_to_container(host, "/Volumes/Desconectado") == (host / "Volumes/Desconectado").resolve()
+
+
+@pytest.mark.parametrize("bad_path", [
+    "/etc",                          # fuera de las zonas
+    "/Users",                        # dentro de la raíz del host, pero por encima de la zona
+    "/",
+    "Volumes/Disco",                 # relativa
+    "/Volumes/Disco/../../../etc",   # '..'
+    "/Users/ana/.ssh",               # oculta
+    "/Users/ana/Library",            # del sistema
+    "/Users/ana/Applications",
+    "/Volumes/Macintosh HD",         # enlace simbólico a /
+    "/Volumes/Macintosh HD/etc",
+])
+def test_host_to_container_rejects_paths_outside_zones(host, bad_path):
+    with pytest.raises(PathOutsideLibrary):
+        host_to_container(host, bad_path)
+
+
+def test_describe_host_folder_hides_hidden_system_and_outside_entries(host):
+    home = describe_host_folder(host, host / "Users" / "ana")
+    assert [d["path"] for d in home["directories"]] == ["/Users/ana/Downloads"]
+    assert home["parent"] == ""
+
+    volumes = describe_host_folder(host, host / "Volumes")
+    assert [d["name"] for d in volumes["directories"]] == ["Disco", "Otro"]
+
+    music = describe_host_folder(host, host / "Volumes" / "Disco" / "Musica")
+    assert music["path"] == "/Volumes/Disco/Musica"
+    assert music["parent"] == "/Volumes/Disco"
+    assert music["directories"] == [{"name": "Techno", "path": "/Volumes/Disco/Musica/Techno"}]
+    assert music["audio_files"][".mp3"] == 1
+
+
+# --- Carpetas de la biblioteca ------------------------------------------------------
+
+def test_store_adds_lists_and_removes_folders(tmp_path):
+    database = tmp_path / "db.sqlite3"
+    store = JobStore(database)
+    added = store.add_folder("/Volumes/Disco/Musica", "Musica")
+
+    assert added["host_path"] == "/Volumes/Disco/Musica"
+    assert added["name"] == "Musica"
+    assert store.get_folder(added["id"]) == added
+    with pytest.raises(FolderAlreadyExists):
+        store.add_folder("/Volumes/Disco/Musica", "Musica")
+    store.close()
+
+    # La lista sobrevive a reabrir la base de datos
+    reopened = JobStore(database)
+    assert reopened.list_folders() == [added]
+    assert reopened.remove_folder(added["id"]) is True
+    assert reopened.remove_folder(added["id"]) is False
+    assert reopened.list_folders() == []

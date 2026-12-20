@@ -58,6 +58,15 @@ CREATE TABLE IF NOT EXISTS results (
 );
 
 CREATE INDEX IF NOT EXISTS idx_results_classification ON results (job_id, classification);
+
+-- Carpetas del host que forman la biblioteca. Se guarda la ruta del host, no
+-- la del contenedor, para que sigan valiendo si cambia FMH_HOST_ROOT.
+CREATE TABLE IF NOT EXISTS library_folders (
+    id         TEXT PRIMARY KEY,
+    host_path  TEXT NOT NULL UNIQUE,
+    name       TEXT NOT NULL,
+    added_at   TEXT NOT NULL
+);
 """
 
 
@@ -76,6 +85,10 @@ RESULT_SORT_EXPRESSIONS = {
     "spectral_presence": "json_extract(data, '$.spectral_presence')",
 }
 SORT_ORDERS = ("asc", "desc")
+
+
+class FolderAlreadyExists(ValueError):
+    """La carpeta ya está en la biblioteca."""
 
 
 def empty_counts() -> dict[str, int]:
@@ -235,6 +248,48 @@ class JobStore:
                 (*values, -1 if limit is None else limit, offset),
             ).fetchall()
         return [json.loads(row["data"]) for row in rows], total
+
+
+    # --- Carpetas de la biblioteca -------------------------------------
+
+    def add_folder(self, host_path: str, name: str) -> dict[str, Any]:
+        """Añade una carpeta a la biblioteca.
+
+        Raises:
+            FolderAlreadyExists: si ya hay una carpeta con esa ruta.
+        """
+        folder_id = new_job_id()
+        try:
+            with self._lock, self._connection:
+                self._connection.execute(
+                    "INSERT INTO library_folders (id, host_path, name, added_at) VALUES (?, ?, ?, ?)",
+                    (folder_id, host_path, name, _now()),
+                )
+        except sqlite3.IntegrityError:
+            raise FolderAlreadyExists(host_path)
+        return self.get_folder(folder_id)
+
+    def list_folders(self) -> list[dict[str, Any]]:
+        """Carpetas de la biblioteca, por orden de alta."""
+        with self._lock:
+            rows = self._connection.execute(
+                "SELECT * FROM library_folders ORDER BY added_at, host_path").fetchall()
+        return [dict(row) for row in rows]
+
+    def get_folder(self, folder_id: str) -> Optional[dict[str, Any]]:
+        with self._lock:
+            row = self._connection.execute(
+                "SELECT * FROM library_folders WHERE id = ?", (folder_id,)).fetchone()
+        return dict(row) if row else None
+
+    def remove_folder(self, folder_id: str) -> bool:
+        """Quita una carpeta de la biblioteca. Devuelve False si no existía.
+
+        Solo borra la fila: ni los archivos ni los trabajos hechos sobre ella.
+        """
+        with self._lock, self._connection:
+            cursor = self._connection.execute("DELETE FROM library_folders WHERE id = ?", (folder_id,))
+        return cursor.rowcount > 0
 
 
 def _job_from_row(row: sqlite3.Row) -> dict[str, Any]:

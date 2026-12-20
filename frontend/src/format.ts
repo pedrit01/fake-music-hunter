@@ -32,6 +32,11 @@ export function formatNumber(value: number | null, unit: string, decimals = 1): 
   return value === null ? "—" : `${value.toLocaleString("es-ES", { maximumFractionDigits: decimals })} ${unit}`;
 }
 
+/** Número entero con separador de miles: 1.234 */
+export function formatCount(value: number): string {
+  return value.toLocaleString("es-ES");
+}
+
 export function formatBitrate(bps: number | null): string {
   return bps === null ? "—" : `${Math.round(bps / 1000)} kbps`;
 }
@@ -51,9 +56,20 @@ export function formatBytes(bytes: number | null): string {
 /** Describe de dónde salen los archivos de un trabajo. */
 export function describeSource(job: Job): string {
   if (job.source === "upload") {
-    const count = job.params.files?.length ?? 0;
-    return `Subida de ${count} ${count === 1 ? "archivo" : "archivos"}`;
+    const files = job.params.files ?? [];
+    const count = `${formatCount(files.length)} ${files.length === 1 ? "archivo" : "archivos"}`;
+    const folder = commonTopFolder(files);
+    return folder ? `Subida de la carpeta "${folder}" (${count})` : `Subida de ${count}`;
   }
+  // Las carpetas añadidas guardan la ruta del host, que se sigue viendo aunque se quiten
+  if (job.params.host_path) return `Carpeta: ${job.params.host_path}`;
   const path = job.params.path ? job.params.path : "Biblioteca completa";
   return `Carpeta: ${path}`;
+}
+
+/** Carpeta de primer nivel que comparten todos los archivos subidos, si la hay. */
+function commonTopFolder(files: string[]): string | null {
+  const folders = new Set(files.map((file) => (file.includes("/") ? file.split("/")[0] : null)));
+  if (folders.size !== 1) return null;
+  return [...folders][0];
 }

@@ -132,12 +132,12 @@ git merge --no-ff develop
 git push origin main
 
 # 2. Crear y subir la etiqueta
-git tag -a Version-2.1.0 -m "Fake Music Hunter 2.1.0 - Docker e interfaz web"
-git push origin Version-2.1.0
+git tag -a Version-2.2.0 -m "Fake Music Hunter 2.2.0 - Carpetas de la biblioteca desde la web"
+git push origin Version-2.2.0
 
 # 3. Crear la release con las notas (y el .exe de Windows si se ha compilado)
-gh release create Version-2.1.0 --title "Fake Music Hunter 2.1.0" --notes-file RELEASE_NOTES.md \
-  fake-music-hunter-v2.1.0-windows.exe
+gh release create Version-2.2.0 --title "Fake Music Hunter 2.2.0" --notes-file RELEASE_NOTES.md \
+  fake-music-hunter-v2.2.0-windows.exe
 ```
 
 Las notas de cada versión están en `RELEASE_NOTES.md` (bloque de instalación + entrada del CHANGELOG): úsalo como `--notes-file`.
@@ -149,7 +149,7 @@ Requiere un token con `write:packages` (el de `gh` sirve si lo tiene: `gh auth r
 ```bash
 gh auth token | docker login ghcr.io -u pedrit01 --password-stdin
 docker buildx build --platform linux/amd64,linux/arm64 \
-  -t ghcr.io/pedrit01/fake-music-hunter:2.1.0 \
+  -t ghcr.io/pedrit01/fake-music-hunter:2.2.0 \
   -t ghcr.io/pedrit01/fake-music-hunter:latest \
   --push .
 ```

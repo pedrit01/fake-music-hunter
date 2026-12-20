@@ -9,6 +9,8 @@ from typing import Optional
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from src.web.paths import host_zones
+
 
 def _default_workers() -> int:
     return min(2, os.cpu_count() or 1)
@@ -21,6 +23,9 @@ class Settings(BaseSettings):
 
     # Carpeta de música que se puede navegar y analizar (solo lectura)
     library_root: Path = Path("/music")
+    # Carpeta donde están montadas, en solo lectura y con su misma ruta, las
+    # zonas del host que se pueden explorar (p. ej. /host/Volumes = /Volumes)
+    host_root: Path = Path("/host")
     # Carpeta escribible para la base de datos, subidas y reportes
     data_dir: Path = Path("/data")
     port: int = 8000
@@ -36,6 +41,11 @@ class Settings(BaseSettings):
     @property
     def library_available(self) -> bool:
         return self.library_root.is_dir()
+
+    @property
+    def host_browsing_available(self) -> bool:
+        """Hay alguna zona del host montada que se pueda explorar."""
+        return bool(host_zones(self.host_root))
 
     @property
     def database_path(self) -> Path:
