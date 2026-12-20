@@ -283,3 +283,27 @@ def test_dropped_g_and_explicit_original_mix():
 
     assert accepted_paths(match) == [remix]
     assert match.confidence == CONFIDENCE_SURE
+
+
+def test_only_remixes_are_offered_for_review_but_not_accepted():
+    folder = f"{MUSICA}/Cantaos/Dj Litos/PS-0036-MX MASTER Dj Litos Presents. Barracas - I Kissed A Girl"
+    di_carlo = f"{folder}/Dj Litos Presents. Barracas - I Kissed A Girl ( Di Carlo Remix).mp3"
+    serna = f"{folder}/Dj Litos Presents. Barracas - I Kissed A Girl (Raul Soto & Miguel Serna Remix).mp3"
+    tags = {di_carlo: ("DJ Litos, Barracas", "I Kissed A Girl (Di Carlo Rmx)"),
+            serna: ("DJ Litos, Barracas", "I Kissed A Girl (Raul Soto & Miguel Serna Rmx)")}
+
+    match = matcher(di_carlo, serna, tags=tags).match("DJ Litos & Barracas", "I Kissed a Girl")
+
+    assert sorted(candidate.host_path for candidate in match.candidates) == [di_carlo, serna]
+    assert accepted_paths(match) == []
+    assert match.confidence == CONFIDENCE_REVIEW
+
+
+def test_other_versions_are_not_offered_when_the_song_is_found():
+    original = f"{MUSICA}/Angerfist/Angerfist - Dominator.flac"
+    remix = f"{MUSICA}/Angerfist/Angerfist - Dominator (Miss K8 Remix).flac"
+
+    match = matcher(original, remix).match("Angerfist", "Dominator")
+
+    assert [candidate.host_path for candidate in match.candidates] == [original]
+    assert match.confidence == CONFIDENCE_SURE

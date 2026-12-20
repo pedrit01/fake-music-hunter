@@ -2,9 +2,10 @@
 Coincidencia entre las canciones de una lista y los archivos de la biblioteca.
 
 Para cada canción se buscan los archivos cuyo nombre (o etiqueta de título)
-contiene las palabras del título, se descartan los que tienen otra versión
-y se puntúan por el parecido del título, la presencia del artista y la
-versión. Los candidatos "aceptados" se consideran copias de la misma
+contiene las palabras del título y se puntúan por el parecido del título, la
+presencia del artista y la versión. Los que tienen otra versión nunca se
+aceptan: solo se ofrecen para elegirlos a mano si no hay ninguna copia de la
+versión pedida. Los candidatos "aceptados" se consideran copias de la misma
 canción; entre ellos elegirá ranking.py la de mejor calidad.
 """
 
@@ -69,6 +70,7 @@ class Candidate:
     accepted: bool                 # se considera una copia de la canción
     matched_title: str = ""        # parte del nombre que más se parece al título
     other_artist: bool = False     # el archivo nombra a otro artista que el de la lista
+    other_version: bool = False    # es otra versión: solo se ofrece para elegirla a mano
 
 
 @dataclass
@@ -120,13 +122,20 @@ class FileMatcher:
                 scored.append(candidate)
         scored.sort(key=lambda candidate: (-candidate.score, candidate.host_path))
 
-        trimmed = len(scored) > MAX_CANDIDATES
-        scored = scored[:MAX_CANDIDATES]
-        if not scored:
+        # Las otras versiones solo se ofrecen si no hay ninguna copia de la pedida:
+        # si la lista dice "I Kissed a Girl" y solo están sus remixes, que el
+        # usuario elija; si está la original, los remixes sobran
+        pool = [candidate for candidate in scored if not candidate.other_version]
+        if not _accepted_paths(pool[:MAX_CANDIDATES], has_artist=bool(artists)):
+            pool = scored
+
+        trimmed = len(pool) > MAX_CANDIDATES
+        pool = pool[:MAX_CANDIDATES]
+        if not pool:
             return TrackMatch()
 
-        accepted_paths = _accepted_paths(scored, has_artist=bool(artists))
-        candidates = [_with_accepted(candidate, candidate.host_path in accepted_paths) for candidate in scored]
+        accepted_paths = _accepted_paths(pool, has_artist=bool(artists))
+        candidates = [_with_accepted(candidate, candidate.host_path in accepted_paths) for candidate in pool]
         confidence = _confidence(candidates, has_artist=bool(artists), trimmed=trimmed)
         return TrackMatch(candidates=candidates, confidence=confidence, trimmed=trimmed)
 
@@ -150,8 +159,7 @@ class FileMatcher:
     def _score(self, entry: _Entry, folded_title: str, artists: list[set[str]],
                list_version: Version) -> Optional[Candidate]:
         compatible, version_exact = _versions_compatible(entry, list_version, folded_title, artists)
-        if not compatible:
-            return None
+        version_exact = version_exact and compatible
         # Se compara cada parte del nombre tal cual y sin las palabras del
         # artista ni de la versión: "Distortion_Fear_2019_Remaster_Reactor_&_Raoul_Remix"
         # no tiene separador, y su título solo aparece al quitar lo demás
@@ -170,7 +178,8 @@ class FileMatcher:
                          title_similarity=round(similarity, 3), artist_found=artist_found,
                          version_exact=version_exact, accepted=False, matched_title=matched_title,
                          other_artist=(bool(artists) and not artist_found and entry.names_artist
-                                       and not _shares_artist_word(artists, entry, folded_title)))
+                                       and not _shares_artist_word(artists, entry, folded_title)),
+                         other_version=not compatible)
 
 
 def _without(text: str, noise: set[str]) -> str:
@@ -299,7 +308,8 @@ def _accepted_paths(candidates: list[Candidate], has_artist: bool) -> set[str]:
     sure = {candidate.host_path for candidate in candidates if _is_sure(candidate, has_artist)}
     if sure:
         return sure
-    possible = [candidate for candidate in candidates if not candidate.other_artist]
+    possible = [candidate for candidate in candidates
+                if not candidate.other_artist and not candidate.other_version]
     if not possible:
         return set()
     best = possible[0].score
@@ -328,7 +338,8 @@ def _confidence(candidates: list[Candidate], has_artist: bool, trimmed: bool) ->
     # Otra canción muy parecida que no se ha aceptado: mejor que lo mire el usuario
     worst_accepted = min(candidate.score for candidate in accepted)
     rivals = [candidate for candidate in candidates
-              if not candidate.accepted and candidate.score >= worst_accepted - CLOSE_SCORE_MARGIN]
+              if not candidate.accepted and not candidate.other_version
+              and candidate.score >= worst_accepted - CLOSE_SCORE_MARGIN]
     return CONFIDENCE_REVIEW if rivals else CONFIDENCE_SURE
 
 
@@ -336,4 +347,5 @@ def _with_accepted(candidate: Candidate, accepted: bool) -> Candidate:
     return Candidate(host_path=candidate.host_path, score=candidate.score,
                      title_similarity=candidate.title_similarity, artist_found=candidate.artist_found,
                      version_exact=candidate.version_exact, accepted=accepted,
-                     matched_title=candidate.matched_title, other_artist=candidate.other_artist)
+                     matched_title=candidate.matched_title, other_artist=candidate.other_artist,
+                     other_version=candidate.other_version)
