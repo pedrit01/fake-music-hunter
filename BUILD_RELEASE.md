@@ -126,18 +126,23 @@ Compress-Archive -Path release\* -DestinationPath fake-music-hunter-v2.0-windows
 Las etiquetas siguen el formato `Version-X.Y.Z` y apuntan a `main`. Las notas de la release son la entrada de esa versión en `CHANGELOG.md`.
 
 ```bash
+# 0. En la rama de trabajo: subir la versión en src/__init__.py, frontend/package.json,
+#    frontend/package-lock.json, tests/web/test_api.py, README.md y esta guía;
+#    cerrar la entrada de CHANGELOG.md y reescribir RELEASE_NOTES.md.
+#    Después, fusionarla en develop con --no-ff.
+
 # 1. Pasar develop a main
 git checkout main
 git merge --no-ff develop
 git push origin main
 
 # 2. Crear y subir la etiqueta
-git tag -a Version-2.2.0 -m "Fake Music Hunter 2.2.0 - Carpetas de la biblioteca desde la web"
-git push origin Version-2.2.0
+git tag -a Version-2.5.0 -m "Fake Music Hunter 2.5.0 - Listas y playlists de Traktor"
+git push origin Version-2.5.0
 
 # 3. Crear la release con las notas (y el .exe de Windows si se ha compilado)
-gh release create Version-2.2.0 --title "Fake Music Hunter 2.2.0" --notes-file RELEASE_NOTES.md \
-  fake-music-hunter-v2.2.0-windows.exe
+gh release create Version-2.5.0 --title "Fake Music Hunter 2.5.0" --notes-file RELEASE_NOTES.md \
+  fake-music-hunter-v2.5.0-windows.exe
 
 # 4. Avanzar develop hasta main y volver a ella
 git checkout develop
@@ -158,10 +163,12 @@ Requiere un token con `write:packages` (el de `gh` sirve si lo tiene: `gh auth r
 ```bash
 gh auth token | docker login ghcr.io -u pedrit01 --password-stdin
 docker buildx build --platform linux/amd64,linux/arm64 \
-  -t ghcr.io/pedrit01/fake-music-hunter:2.2.0 \
+  -t ghcr.io/pedrit01/fake-music-hunter:2.5.0 \
   -t ghcr.io/pedrit01/fake-music-hunter:latest \
   --push .
 ```
+
+Hazlo desde `main`, con el árbol limpio y en el commit de la etiqueta.
 
 La primera vez que se publica, el paquete es privado: hazlo público en GitHub → Packages → fake-music-hunter → Package settings → Change visibility.
 
