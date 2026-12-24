@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
 import { api } from "../api/client";
-import type { TracklistMapping, TracklistMappingChoice, TracklistPreview } from "../api/types";
+import type { PlaylistSelection, TracklistMapping, TracklistMappingChoice, TracklistPreview } from "../api/types";
 import { Icon } from "../components/Icon";
 import { Loading } from "../components/Progress";
+import { PlaylistPicker } from "../components/PlaylistPicker";
 import { TracklistPreviewCard } from "../components/TracklistPreviewCard";
 import { describeSource, formatCount, jobPath, searchProgressText } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
@@ -14,10 +15,10 @@ import { isActive } from "../hooks/useLiveJob";
 // Cada cuánto se refresca el aviso de búsquedas en marcha
 const ACTIVE_SEARCHES_REFRESH_MS = 3000;
 
-const ALLOWED_EXTENSIONS = [".xlsx", ".csv"];
+const ALLOWED_EXTENSIONS = [".xlsx", ".csv", ".nml", ".m3u", ".m3u8"];
 
-/** Clave de una hoja en las asignaciones: archivo y hoja (vacía en los CSV). */
-export function sheetKey(sheet: { file_name: string; sheet_name: string | null }): string {
+/** Clave de una hoja o playlist: archivo y nombre (vacío en los CSV y M3U). */
+export function sheetKey(sheet: PlaylistSelection): string {
   return `${sheet.file_name}|${sheet.sheet_name ?? ""}`;
 }
 
@@ -28,6 +29,9 @@ export function sheetKey(sheet: { file_name: string; sheet_name: string | null }
  * El servidor no guarda nada hasta buscar: cada cambio de columna vuelve a
  * mandar los archivos para la vista previa, y "Buscar" los manda otra vez con
  * las asignaciones elegidas.
+ *
+ * Las playlists (NML, M3U) no tienen columnas. Si un archivo trae varias, como
+ * la colección de Traktor, el usuario marca cuáles revisar.
  */
 export function TracklistsPage() {
   useDocumentTitle("Listas");
@@ -37,6 +41,8 @@ export function TracklistsPage() {
   // Asignaciones cambiadas a mano, por hoja; el resto usa la detectada
   const [overrides, setOverrides] = useState<Record<string, TracklistMappingChoice>>({});
   const [previews, setPreviews] = useState<TracklistPreview[]>([]);
+  // Playlists marcadas o desmarcadas a mano, por clave; el resto sigue la regla de isSelected
+  const [playlistChoices, setPlaylistChoices] = useState<Record<string, boolean>>({});
   const [previewing, setPreviewing] = useState(false);
   const [folderIds, setFolderIds] = useState<string[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -87,7 +93,7 @@ export function TracklistsPage() {
     const kept = picked.filter((file) => hasAllowedExtension(file.name));
     setFiles((current) => [...current.filter((file) => !kept.some((other) => other.name === file.name)), ...kept]);
     setError(wrong.length > 0
-      ? `Solo se admiten listas .xlsx o .csv: ${wrong.map((file) => file.name).join(", ")}`
+      ? `Solo se admiten listas .xlsx, .csv, .nml, .m3u y .m3u8: ${wrong.map((file) => file.name).join(", ")}`
       : null);
   };
 
@@ -104,14 +110,23 @@ export function TracklistsPage() {
     }));
   };
 
-  const totalTracks = previews.reduce((sum, preview) => sum + preview.track_count, 0);
+  const tables = previews.filter((preview) => preview.kind === "table");
+  const playlists = previews.filter((preview) => preview.kind === "playlist");
+  const playlistFiles = [...new Set(playlists.map((playlist) => playlist.file_name))];
+  // Un archivo con una sola playlist entra marcado; de una colección, ninguna
+  const isSelected = (playlist: TracklistPreview) => playlistChoices[sheetKey(playlist)]
+    ?? playlists.filter((other) => other.file_name === playlist.file_name).length === 1;
+  const selectedPlaylists = playlists.filter(isSelected);
+  const totalTracks = [...tables, ...selectedPlaylists].reduce((sum, preview) => sum + preview.track_count, 0);
 
   const search = async (event: React.FormEvent) => {
     event.preventDefault();
     if (searching) return;
     // No se bloquea el botón: al pulsarlo se explica qué falta
     if (totalTracks === 0) {
-      setError("Añade al menos una lista con canciones");
+      setError(playlists.length > 0
+        ? "Elige al menos una playlist para revisar"
+        : "Añade al menos una lista con canciones");
       return;
     }
     if (folderIds.length === 0) {
@@ -121,7 +136,8 @@ export function TracklistsPage() {
     setError(null);
     setSearching(true);
     try {
-      const job = await api.createTracklistJob(files, Object.values(overrides), folderIds);
+      const job = await api.createTracklistJob(files, Object.values(overrides),
+        selectedPlaylists.map(({ file_name, sheet_name }) => ({ file_name, sheet_name })), folderIds);
       navigate(`/listas/${job.id}`);
     } catch (searchError) {
       setError(searchError instanceof Error ? searchError.message : "No se pudo lanzar la búsqueda");
@@ -135,6 +151,10 @@ export function TracklistsPage() {
       <p className="muted">
         Sube tus listas de canciones (XLSX o CSV) y busca la mejor copia de cada una en tus carpetas. Con las
         óptimas se genera una playlist de Traktor, y el resto queda en un listado para conseguirlas en mejor calidad.
+      </p>
+      <p className="muted">
+        También puedes subir playlists que ya tengas (NML de Traktor o M3U): se comprueba el archivo que usa cada
+        canción y, si no es bueno, se busca una copia mejor.
       </p>
 
       {(activeSearches.data ?? []).map((job) => (
@@ -157,7 +177,7 @@ export function TracklistsPage() {
             }}
           >
             <p><strong>Arrastra aquí tus listas</strong></p>
-            <p className="small muted">XLSX o CSV · una lista por hoja · la cabecera puede estar en cualquiera de las primeras filas</p>
+            <p className="small muted">XLSX o CSV, una lista por hoja · NML de Traktor, también la colección entera (collection.nml) · M3U y M3U8</p>
             <button type="button" disabled={searching} onClick={() => fileInputRef.current?.click()}>
               <Icon name="plus" /> Elegir listas
             </button>
@@ -181,7 +201,19 @@ export function TracklistsPage() {
           {previewing && <Loading>Leyendo las listas…</Loading>}
         </div>
 
-        {previews.map((preview) => (
+        {playlistFiles.map((fileName) => (
+          <PlaylistPicker key={fileName} fileName={fileName} disabled={searching}
+            playlists={playlists.filter((playlist) => playlist.file_name === fileName)}
+            isSelected={isSelected}
+            onChange={(changed, selected) => {
+              setError(null);
+              setPlaylistChoices((current) => ({
+                ...current, ...Object.fromEntries(changed.map((playlist) => [sheetKey(playlist), selected])),
+              }));
+            }} />
+        ))}
+
+        {tables.map((preview) => (
           <TracklistPreviewCard key={sheetKey(preview)} preview={preview} disabled={searching}
             onMappingChange={(mapping) => changeMapping(preview, mapping)} />
         ))}

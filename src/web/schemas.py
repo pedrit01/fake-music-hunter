@@ -64,7 +64,7 @@ class Job(BaseModel):
     processed: int
     counts: dict[str, int]
     phase: Optional[str] = Field(default=None, description="Fase de una búsqueda de listas: indexing, "
-                                                           "matching o analyzing; null en el resto")
+                                                           "reviewing, matching o analyzing; null en el resto")
     error: Optional[str]
     created_at: str
     finished_at: Optional[str]
@@ -123,6 +123,14 @@ class TracklistPreview(BaseModel):
     track_count: int
     ignored_rows: int = Field(description="Filas sin título que no son canciones")
     warning: Optional[str]
+    kind: str = Field(description="table (XLSX, CSV) o playlist (NML, M3U), que no tiene columnas")
+
+
+class PlaylistSelection(BaseModel):
+    """Una playlist elegida para revisarla."""
+
+    file_name: str
+    sheet_name: Optional[str] = Field(default=None, description="Playlist dentro del .nml; null en los M3U")
 
 
 class CopyInfo(BaseModel):
@@ -143,6 +151,7 @@ class TrackCandidate(CopyInfo):
     score: float = Field(description="Puntuación de la coincidencia (0–100)")
     accepted: bool = Field(description="Se considera una copia de la canción")
     chosen: bool = Field(description="Es la copia elegida")
+    source: bool = Field(description="Es el archivo que ya usaba la playlist")
 
 
 class Track(BaseModel):
@@ -158,6 +167,11 @@ class Track(BaseModel):
     review: bool = Field(description="Dudosa y sin revisar")
     manual_choice: Optional[str] = Field(description="Ruta elegida a mano, 'none' (ninguna) o null")
     chosen: Optional[CopyInfo]
+    source_path: Optional[str] = Field(description="Archivo que indica la playlist; null en XLSX y CSV")
+    located_path: Optional[str] = Field(description="Dónde se ha encontrado ese archivo; null si falta")
+    outcome: Optional[str] = Field(description="En las playlists: keep (se conserva), replace (hay una copia "
+                                               "mejor), review (la hay, pero es dudosa), no_better "
+                                               "(no la hay) o missing (falta el archivo)")
 
 
 class TrackDetail(Track):
@@ -177,7 +191,11 @@ class TracklistSummary(BaseModel):
     file_name: str
     sheet_name: Optional[str]
     ignored_rows: int
+    kind: str = Field(description="table o playlist")
     counts: dict[str, int] = Field(description="Canciones por estado y dudosas sin revisar")
+    outcomes: dict[str, int] = Field(description="Canciones por resultado de la revisión; vacío en las tablas")
+    exported: int = Field(description="Canciones que lleva la playlist descargada")
+    replaced: int = Field(description="De esas, cuántas usan otro archivo que la playlist original")
 
 
 class TrackChoice(BaseModel):

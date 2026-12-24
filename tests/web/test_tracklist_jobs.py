@@ -212,3 +212,18 @@ def test_manual_choice_is_respected(stores, folder):
     job_id = run_search(store, tracklists, [folder], CountingAnalyze(), tracks)
 
     assert states(tracklists, job_id)[1] == ("low_quality", "Angerfist - Dominator (fake).wav")
+
+
+def test_cancelling_while_reviewing_a_playlist_does_not_search_other_copies(stores, folder):
+    store, tracklists = stores
+    release = threading.Event()
+    analyze = CountingAnalyze(delay_event=release)
+    music = "/Volumes/Disco/Musica/Angerfist"
+    tracks = [dict(TRACKS[0], source_path=f"{music}/Angerfist - Dominator (fake).wav"),
+              dict(TRACKS[1], source_path=f"{music}/Angerfist - Pennywise.mp3")]
+
+    job_id = run_search(store, tracklists, [folder], analyze, tracks, cancel_after_first=True, release=release)
+
+    assert store.get_job(job_id)["status"] == "cancelled"
+    assert analyze.analyzed == ["Angerfist - Dominator (fake).wav"]
+    assert {state for state, _ in states(tracklists, job_id).values()} == {"pending"}

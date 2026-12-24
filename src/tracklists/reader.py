@@ -20,6 +20,10 @@ from src.tracklists.normalize import fold, split_title_version
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_ROWS = 5000
 MAX_SHEETS = 20
+
+# De dónde sale una lista: una tabla (XLSX, CSV) o una playlist, que ya apunta a archivos
+KIND_TABLE = "table"
+KIND_PLAYLIST = "playlist"
 # Filas en las que se busca la cabecera
 HEADER_SEARCH_ROWS = 10
 
@@ -68,6 +72,7 @@ class TrackRow:
     title: str
     version: str
     extra: dict[str, str] = field(default_factory=dict)
+    source_path: Optional[str] = None   # archivo que usa la playlist (ver playlists.py)
 
 
 @dataclass
@@ -80,6 +85,7 @@ class Tracklist:
     tracks: list[TrackRow]
     ignored_rows: int
     warning: Optional[str] = None  # por qué no se ha podido leer como lista
+    kind: str = KIND_TABLE
 
 
 # --- Lectura de archivos ---------------------------------------------------
@@ -127,7 +133,7 @@ def _read_xlsx(file_name: str, data: bytes) -> list[Sheet]:
 
 
 def _read_csv(file_name: str, data: bytes) -> Sheet:
-    text = _decode(data)
+    text = decode_text(data)
     sample = text[:4096]
     try:
         dialect = csv.Sniffer().sniff(sample, delimiters=";,\t")
@@ -144,7 +150,7 @@ def _read_csv(file_name: str, data: bytes) -> Sheet:
     return Sheet(file_name=file_name, sheet_name=None, rows=_trim(rows))
 
 
-def _decode(data: bytes) -> str:
+def decode_text(data: bytes) -> str:
     """UTF-8 (con o sin BOM) y, si no lo es, la codificación de Excel en Windows."""
     try:
         return data.decode("utf-8-sig")

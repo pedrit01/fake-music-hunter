@@ -127,11 +127,24 @@ export interface ResultFilters {
 
 // --- Listas de canciones (src/web/schemas.py) ----------------------------------
 
-export type SearchPhase = "indexing" | "matching" | "analyzing";
+export type SearchPhase = "indexing" | "reviewing" | "matching" | "analyzing";
 
 export type TrackState = "optimal" | "low_quality" | "not_found" | "pending";
 
 export const TRACK_STATES: TrackState[] = ["optimal", "low_quality", "not_found", "pending"];
+
+/** Resultado de revisar una canción de una playlist (NML, M3U). */
+export type TrackOutcome = "keep" | "replace" | "review" | "no_better" | "missing";
+
+export const TRACK_OUTCOMES: TrackOutcome[] = ["keep", "replace", "review", "no_better", "missing"];
+
+/** Una tabla (XLSX, CSV) tiene columnas; una playlist (NML, M3U) ya apunta a archivos. */
+export type TracklistKind = "table" | "playlist";
+
+export interface PlaylistSelection {
+  file_name: string;
+  sheet_name: string | null;
+}
 
 /** Qué columna es cada dato; los índices empiezan en 0 (columna A). */
 export interface TracklistMapping {
@@ -161,6 +174,7 @@ export interface TracklistPreview {
   track_count: number;
   ignored_rows: number;
   warning: string | null;
+  kind: TracklistKind;
 }
 
 export interface CopyInfo {
@@ -181,6 +195,8 @@ export interface TrackCandidate extends CopyInfo {
   /** Se considera una copia de la canción. */
   accepted: boolean;
   chosen: boolean;
+  /** Es el archivo que ya usaba la playlist. */
+  source: boolean;
 }
 
 export interface Track {
@@ -198,6 +214,11 @@ export interface Track {
   /** Ruta elegida a mano, "none" (ninguna) o null (automática). */
   manual_choice: string | null;
   chosen: CopyInfo | null;
+  /** Archivo que indica la playlist; null en XLSX y CSV. */
+  source_path: string | null;
+  /** Dónde se ha encontrado ese archivo; null si falta. */
+  located_path: string | null;
+  outcome: TrackOutcome | null;
 }
 
 export interface TrackDetail extends Track {
@@ -212,12 +233,19 @@ export interface TracklistSummary {
   ignored_rows: number;
   /** Canciones por estado y "review" (dudosas sin revisar). */
   counts: Record<TrackState | "review", number>;
+  kind: TracklistKind;
+  /** Canciones por resultado; vacío en las tablas. */
+  outcomes: Partial<Record<TrackOutcome, number>>;
+  /** Canciones que lleva la playlist descargada y cuántas cambian de archivo. */
+  exported: number;
+  replaced: number;
 }
 
 export interface TrackFilters {
   list?: number;
   state: TrackState[];
   review?: boolean;
+  outcome?: TrackOutcome;
   offset?: number;
   limit?: number;
 }

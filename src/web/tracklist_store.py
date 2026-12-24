@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS tracklists (
     sheet_name    TEXT,
     mapping       TEXT NOT NULL,
     ignored_rows  INTEGER NOT NULL DEFAULT 0,
+    kind          TEXT NOT NULL DEFAULT 'table',
     PRIMARY KEY (job_id, list_idx)
 );
 
@@ -60,6 +61,9 @@ CREATE TABLE IF NOT EXISTS tracks (
     confidence     TEXT,
     chosen_path    TEXT,
     manual_choice  TEXT,
+    -- Solo en las playlists: el archivo que dice la lista y el que se ha encontrado
+    source_path    TEXT,
+    located_path   TEXT,
     PRIMARY KEY (job_id, list_idx, position),
     FOREIGN KEY (job_id, list_idx) REFERENCES tracklists (job_id, list_idx) ON DELETE CASCADE
 );
@@ -78,6 +82,18 @@ CREATE TABLE IF NOT EXISTS track_candidates (
     FOREIGN KEY (job_id, list_idx, position) REFERENCES tracks (job_id, list_idx, position) ON DELETE CASCADE
 );
 """
+
+# Resultado de revisar una canción de una playlist; nulo en las listas XLSX/CSV
+# y mientras está pendiente. Se calcula para que siga siempre a la elección actual
+OUTCOMES = ("keep", "replace", "review", "no_better", "missing")
+_OUTCOME = """CASE
+    WHEN source_path IS NULL OR state = 'pending' THEN NULL
+    WHEN located_path IS NULL THEN 'missing'
+    WHEN chosen_path IS NOT NULL AND chosen_path != located_path THEN 'replace'
+    WHEN state = 'optimal' OR manual_choice = located_path THEN 'keep'
+    WHEN confidence = 'review' AND manual_choice IS NULL THEN 'review'
+    ELSE 'no_better' END"""
+_SELECT_TRACKS = f"SELECT *, {_OUTCOME} AS outcome FROM tracks"
 
 # Ruta de un archivo en el Mac → (tamaño, fecha de modificación en ns)
 FileStat = tuple[int, int]
@@ -114,6 +130,12 @@ def _migrate(db) -> None:
     if "tags_version" not in index_columns:
         # Las filas antiguas quedan con la versión 0 y se releen en la próxima búsqueda
         db.execute("ALTER TABLE file_index ADD COLUMN tags_version INTEGER NOT NULL DEFAULT 0")
+    if "kind" not in {row["name"] for row in db.execute("PRAGMA table_info(tracklists)")}:
+        db.execute("ALTER TABLE tracklists ADD COLUMN kind TEXT NOT NULL DEFAULT 'table'")
+    track_columns = {row["name"] for row in db.execute("PRAGMA table_info(tracks)")}
+    for column in ("source_path", "located_path"):
+        if column not in track_columns:
+            db.execute(f"ALTER TABLE tracks ADD COLUMN {column} TEXT")
 
 
 class TracklistStore:
@@ -186,17 +208,18 @@ class TracklistStore:
 
     def save_tracklist(self, job_id: str, list_idx: int, name: str, file_name: str,
                        sheet_name: Optional[str], mapping: dict[str, Any], ignored_rows: int,
-                       tracks: Iterable[dict[str, Any]]) -> None:
+                       tracks: Iterable[dict[str, Any]], kind: str = "table") -> None:
         """Guarda una lista y sus canciones, todas en estado pendiente."""
         with self._store.write() as db:
             db.execute("INSERT INTO tracklists (job_id, list_idx, name, file_name, sheet_name, mapping, "
-                       "ignored_rows) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                       (job_id, list_idx, name, file_name, sheet_name, json.dumps(mapping), ignored_rows))
+                       "ignored_rows, kind) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                       (job_id, list_idx, name, file_name, sheet_name, json.dumps(mapping), ignored_rows, kind))
             db.executemany(
                 "INSERT INTO tracks (job_id, list_idx, position, artist, title, version, extra, state, "
-                "manual_choice) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+                "manual_choice, source_path) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
                 [(job_id, list_idx, track["position"], track["artist"], track["title"], track["version"],
-                  json.dumps(track.get("extra", {}), ensure_ascii=False), track.get("manual_choice"))
+                  json.dumps(track.get("extra", {}), ensure_ascii=False), track.get("manual_choice"),
+                  track.get("source_path"))
                  for track in tracks])
 
     def list_tracklists(self, job_id: str) -> list[dict[str, Any]]:
@@ -249,6 +272,19 @@ class TracklistStore:
                        "WHERE job_id = ? AND list_idx = ? AND position = ?",
                        (state, reason, chosen_path, job_id, list_idx, position))
 
+    def set_located(self, job_id: str, tracks: Iterable[dict[str, Any]]) -> None:
+        """Guarda el archivo encontrado de cada canción de una playlist, y su artista y título."""
+        with self._store.write() as db:
+            db.executemany("UPDATE tracks SET located_path = ?, artist = ?, title = ?, version = ? "
+                           "WHERE job_id = ? AND list_idx = ? AND position = ?",
+                           [(t["located_path"], t["artist"], t["title"], t["version"], job_id, t["list_idx"],
+                             t["position"]) for t in tracks])
+
+    def set_confidence(self, job_id: str, list_idx: int, position: int, confidence: Optional[str]) -> None:
+        with self._store.write() as db:
+            db.execute("UPDATE tracks SET confidence = ? WHERE job_id = ? AND list_idx = ? AND position = ?",
+                       (confidence, job_id, list_idx, position))
+
     def set_manual_choice(self, job_id: str, list_idx: int, position: int, choice: Optional[str]) -> bool:
         with self._store.write() as db:
             cursor = db.execute("UPDATE tracks SET manual_choice = ? WHERE job_id = ? AND list_idx = ? "
@@ -257,7 +293,7 @@ class TracklistStore:
 
     def list_tracks(self, job_id: str, list_idx: Optional[int] = None, states: Sequence[str] = (),
                     review: Optional[bool] = None, offset: int = 0,
-                    limit: Optional[int] = None) -> tuple[list[dict[str, Any]], int]:
+                    limit: Optional[int] = None, outcomes: Sequence[str] = ()) -> tuple[list[dict[str, Any]], int]:
         """Canciones en el orden de sus listas, filtradas, y el total que cumple el filtro."""
         conditions, values = ["job_id = ?"], [job_id]
         if list_idx is not None:
@@ -266,6 +302,9 @@ class TracklistStore:
         if states:
             conditions.append(f"state IN ({', '.join('?' for _ in states)})")
             values.extend(states)
+        if outcomes:
+            conditions.append(f"{_OUTCOME} IN ({', '.join('?' for _ in outcomes)})")
+            values.extend(outcomes)
         if review is not None:
             # Dudosas: confianza "review" y sin una elección manual que la resuelva
             condition = "(confidence = 'review' AND manual_choice IS NULL)"
@@ -273,13 +312,13 @@ class TracklistStore:
         where = " AND ".join(conditions)
         with self._store.read() as db:
             total = db.execute(f"SELECT COUNT(*) FROM tracks WHERE {where}", values).fetchone()[0]
-            rows = db.execute(f"SELECT * FROM tracks WHERE {where} ORDER BY list_idx, position LIMIT ? OFFSET ?",
+            rows = db.execute(f"{_SELECT_TRACKS} WHERE {where} ORDER BY list_idx, position LIMIT ? OFFSET ?",
                               (*values, -1 if limit is None else limit, offset)).fetchall()
         return [_track_from_row(row) for row in rows], total
 
     def get_track(self, job_id: str, list_idx: int, position: int) -> Optional[dict[str, Any]]:
         with self._store.read() as db:
-            row = db.execute("SELECT * FROM tracks WHERE job_id = ? AND list_idx = ? AND position = ?",
+            row = db.execute(f"{_SELECT_TRACKS} WHERE job_id = ? AND list_idx = ? AND position = ?",
                              (job_id, list_idx, position)).fetchone()
         return _track_from_row(row) if row else None
 

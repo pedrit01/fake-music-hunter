@@ -1,6 +1,6 @@
 // Textos y formatos que se muestran al usuario.
 
-import type { Classification, Job, JobStatus, SearchPhase, TrackState } from "./api/types";
+import type { Classification, Job, JobStatus, SearchPhase, TrackOutcome, TrackState } from "./api/types";
 
 export const CLASSIFICATION_LABELS: Record<Classification, string> = {
   legitimate: "Legítimo",
@@ -24,8 +24,17 @@ export const TRACK_STATE_LABELS: Record<TrackState, string> = {
   pending: "Pendiente",
 };
 
+export const TRACK_OUTCOME_LABELS: Record<TrackOutcome, string> = {
+  keep: "Se conserva",
+  replace: "Hay una copia mejor",
+  review: "Posible copia mejor, por revisar",
+  no_better: "No hay una copia mejor",
+  missing: "Falta el archivo",
+};
+
 export const PHASE_LABELS: Record<SearchPhase, string> = {
   indexing: "Indexando las carpetas",
+  reviewing: "Revisando los archivos de la playlist",
   matching: "Buscando las canciones",
   analyzing: "Analizando",
 };
@@ -36,10 +45,15 @@ export function searchPhaseText(job: Job): string {
   return job.phase ? PHASE_LABELS[job.phase] : STATUS_LABELS[job.status];
 }
 
+/** Fases que analizan archivos y tienen un avance que contar. */
+export function isCountingPhase(job: Job): boolean {
+  return job.phase === "reviewing" || job.phase === "analyzing";
+}
+
 /** Avance de una búsqueda en marcha, en una línea: para el historial y el aviso de Listas. */
 export function searchProgressText(job: Job): string {
-  if (job.phase === "analyzing") {
-    return `${searchPhaseText(job)}: ${formatCount(job.processed)} de ${formatCount(job.total)} candidatos`;
+  if (isCountingPhase(job)) {
+    return `${searchPhaseText(job)}: ${formatCount(job.processed)} de ${formatCount(job.total)} archivos`;
   }
   return `${searchPhaseText(job)}…`;
 }

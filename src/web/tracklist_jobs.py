@@ -3,24 +3,30 @@ Búsqueda de listas en las carpetas de la biblioteca, como obra de JobManager.
 
 Tiene cuatro pasos:
 1. Indexar las carpetas elegidas (solo se leen etiquetas de archivos nuevos o cambiados).
-2. Emparejar cada canción con los archivos del índice.
-3. Analizar los candidatos que no están en la caché de análisis.
-4. Elegir la mejor copia de cada canción y guardar su estado.
+2. En las playlists, analizar el archivo que ya usa cada canción. Si es óptimo, se conserva.
+3. Emparejar las demás canciones con los archivos del índice.
+4. Analizar los candidatos que no están en la caché, elegir la mejor copia y guardar el estado.
 """
 
 import asyncio
 import logging
 import os
 import struct
+import unicodedata
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Callable, Iterator, Optional
+from pathlib import Path, PurePosixPath
+from typing import Callable, Iterable, Iterator, Optional
 
 from mutagen import File as MutagenFile
 from mutagen.id3 import ID3
 
-from src.tracklists.matching import FileMatcher, IndexedFile, TrackMatch
-from src.tracklists.ranking import Copy, evaluate
+from src.config import CLASS_ERROR
+from src.tracklists.matching import (CONFIDENCE_REVIEW, CONFIDENCE_SURE, Candidate, FileMatcher, IndexedFile,
+                                     TrackMatch)
+from src.tracklists.normalize import split_title_version
+from src.tracklists.playlists import names_from_path
+from src.tracklists.ranking import (STATE_OPTIMAL, STATE_PENDING, Copy, Evaluation, evaluate,
+                                    evaluate_playlist_track, improves, quality_of)
 from src.web.jobs import FileToAnalyze, JobContext, Work
 from src.web.tracklist_store import IndexRow, TracklistStore
 
@@ -30,6 +36,7 @@ logger = logging.getLogger(__name__)
 SEARCH_FORMATS = {".mp3", ".flac", ".wav"}
 
 PHASE_INDEXING = "indexing"
+PHASE_REVIEWING = "reviewing"   # archivos que ya usan las playlists
 PHASE_MATCHING = "matching"
 PHASE_ANALYZING = "analyzing"
 
@@ -46,8 +53,17 @@ MAX_RIFF_INFO_BYTES = 64 * 1024
 # (artista, título) de las etiquetas de un archivo; inyectable en los tests
 ReadTags = Callable[[Path], tuple[str, str]]
 
+# Ruta en el contenedor de un archivo del Mac, o None si no existe o no se puede leer
+FindFile = Callable[[str], Optional[Path]]
+
 # (lista, posición) de una canción
 TrackKey = tuple[int, int]
+
+# Archivos conocidos por su ruta en el Mac: ruta en el contenedor y datos del índice
+Files = dict[str, tuple[Path, IndexRow]]
+
+# Puntuación del archivo que ya usa la playlist
+SOURCE_SCORE = 100.0
 
 
 @dataclass(frozen=True)
@@ -207,8 +223,13 @@ def index_folder(store: TracklistStore, folder: SearchFolder, read_tags: ReadTag
 # --- Búsqueda -------------------------------------------------------------------
 
 def make_search_work(tracklists: TracklistStore, folders: list[SearchFolder],
-                     read_tags: ReadTags = read_tags) -> Work:
-    """La obra que busca las canciones de un trabajo ya guardado en `tracks`."""
+                     read_tags: ReadTags = read_tags, find_file: FindFile = lambda host_path: None) -> Work:
+    """La obra que busca las canciones de un trabajo ya guardado en `tracks`.
+
+    Args:
+        find_file: da la ruta en el contenedor de un archivo del Mac que está
+            fuera de las carpetas elegidas, o None si no se puede leer.
+    """
 
     async def search(context: JobContext) -> None:
         store, job_id = context.store, context.job_id
@@ -217,7 +238,7 @@ def make_search_work(tracklists: TracklistStore, folders: list[SearchFolder],
         # 1. Indexar
         store.set_phase(job_id, PHASE_INDEXING)
         context.publish()
-        files: dict[str, tuple[Path, IndexRow]] = {}
+        files: Files = {}
         for folder in folders:
             if context.is_cancelled():
                 break
@@ -226,96 +247,251 @@ def make_search_work(tracklists: TracklistStore, folders: list[SearchFolder],
                 container_path = folder.container_path / row.host_path[len(folder.host_path.rstrip("/")) + 1:]
                 files[row.host_path] = (container_path, row)
 
-        # 2. Emparejar
-        store.set_phase(job_id, PHASE_MATCHING)
-        context.publish()
         tracks, _ = tracklists.list_tracks(job_id)
         if context.is_cancelled():
             # Sin emparejar, todas las canciones siguen pendientes
             store.set_phase(job_id, None)
             store.update_progress(job_id, 0, tracklists.state_counts(job_id))
             return
-        matches = await asyncio.to_thread(_match_all, tracklists, job_id, tracks, files)
+        library = list(files.values())
+        await asyncio.to_thread(_locate_sources, tracklists, job_id, tracks, files, read_tags, find_file)
 
-        # 3. Analizar lo que no está en la caché
         analyses: dict[str, dict] = {}
-        dependents: dict[str, list[TrackKey]] = {}
-        for key, match in matches.items():
-            for candidate in match.candidates:
-                dependents.setdefault(candidate.host_path, []).append(key)
-        to_analyze = []
-        for host_path in dependents:
-            container_path, row = files[host_path]
-            cached = tracklists.cached_analysis(host_path, (row.size, row.mtime_ns))
-            if cached is not None:
-                analyses[host_path] = cached
-            else:
-                to_analyze.append(FileToAnalyze(path=container_path, display_path=host_path))
+        processed = total = 0
 
-        manual = {(track["list_idx"], track["position"]): track["manual_choice"] for track in tracks}
+        def load_cached(host_paths: Iterable[str]) -> None:
+            for host_path in host_paths:
+                _, row = files[host_path]
+                cached = tracklists.cached_analysis(host_path, (row.size, row.mtime_ns))
+                if cached is not None:
+                    analyses[host_path] = cached
 
-        def evaluate_track(key: TrackKey) -> None:
-            match = matches.get(key)
-            candidates = [Copy(c.host_path, analyses.get(c.host_path)) for c in match.candidates] if match else []
-            accepted = [copy for copy, c in zip(candidates, match.candidates) if c.accepted] if match else []
-            result = evaluate(accepted, candidates, manual.get(key))
-            tracklists.set_evaluation(job_id, key[0], key[1], result.state, result.reason,
-                                      result.chosen.host_path if result.chosen else None)
-
-        for track in tracks:
-            evaluate_track((track["list_idx"], track["position"]))
-
-        store.set_phase(job_id, PHASE_ANALYZING)
-        store.update_progress(job_id, 0, tracklists.state_counts(job_id), total=len(to_analyze))
-        context.publish()
-        processed = 0
-
-        def on_result(file: FileToAnalyze, result: dict) -> None:
-            nonlocal processed
-            processed += 1
-            host_path = file.display_path
-            analyses[host_path] = result
-            _, row = files[host_path]
-            tracklists.save_analysis(host_path, (row.size, row.mtime_ns), result)
-            for key in dependents[host_path]:
-                evaluate_track(key)
-            store.update_progress(job_id, processed, tracklists.state_counts(job_id))
+        async def analyze(host_paths: Iterable[str], on_analyzed: Callable[[str], None]) -> None:
+            """Analiza los archivos y avisa de cada uno."""
+            nonlocal processed, total
+            to_analyze = []
+            for host_path in host_paths:
+                container_path, _ = files[host_path]
+                if container_path.suffix.lower() not in SEARCH_FORMATS:
+                    save(host_path, _unsupported_analysis(container_path))
+                    on_analyzed(host_path)
+                else:
+                    to_analyze.append(FileToAnalyze(path=container_path, display_path=host_path))
+            total += len(to_analyze)
+            store.update_progress(job_id, processed, tracklists.state_counts(job_id), total=total)
             context.publish()
 
-        await context.analyze_many(to_analyze, on_result)
+            def on_result(file: FileToAnalyze, result: dict) -> None:
+                nonlocal processed
+                processed += 1
+                save(file.display_path, result)
+                on_analyzed(file.display_path)
+                store.update_progress(job_id, processed, tracklists.state_counts(job_id))
+                context.publish()
 
-        # 4. Estado final. Si se ha cancelado, lo que falta por analizar queda pendiente
+            await context.analyze_many(to_analyze, on_result)
+
+        def save(host_path: str, result: dict) -> None:
+            _, row = files[host_path]
+            analyses[host_path] = result
+            tracklists.save_analysis(host_path, (row.size, row.mtime_ns), result)
+
+        # 2. Revisar los archivos que ya usan las playlists. Los óptimos se
+        # conservan y no hace falta buscarles otras copias
+        kept: set[TrackKey] = set()
+        by_source: dict[str, list[dict]] = {}
+        for track in tracks:
+            if track["located_path"]:
+                by_source.setdefault(track["located_path"], []).append(track)
+
+        def on_source_analyzed(host_path: str) -> None:
+            source = Copy(host_path, analyses[host_path])
+            for track in by_source[host_path]:
+                if track["manual_choice"] in (None, host_path) and quality_of(source)[0] == STATE_OPTIMAL:
+                    key = _key(track)
+                    kept.add(key)
+                    tracklists.save_candidates(job_id, *key, [(host_path, SOURCE_SCORE, True)], CONFIDENCE_SURE)
+                    _save_evaluation(tracklists, job_id, key,
+                                     evaluate_playlist_track(source, [], [source], track["manual_choice"]))
+
+        if by_source:
+            store.set_phase(job_id, PHASE_REVIEWING)
+            load_cached(by_source)
+            for host_path in by_source:
+                if host_path in analyses:
+                    on_source_analyzed(host_path)
+            await analyze([path for path in by_source if path not in analyses], on_source_analyzed)
+
+        # 3. Emparejar el resto. Si se ha cancelado, siguen pendientes
+        to_match = [track for track in tracks if _key(track) not in kept]
+        if to_match and not context.is_cancelled():
+            store.set_phase(job_id, PHASE_MATCHING)
+            context.publish()
+            matches = await asyncio.to_thread(_match_all, tracklists, job_id, to_match, library)
+
+            # 4. Analizar los candidatos y elegir la mejor copia de cada canción
+            dependents: dict[str, list[dict]] = {}
+            for track in to_match:
+                for candidate in matches[_key(track)].candidates:
+                    dependents.setdefault(candidate.host_path, []).append(track)
+
+            def evaluate_track(track: dict) -> None:
+                key = _key(track)
+                candidates = [(c.host_path, c.accepted) for c in matches[key].candidates]
+                _evaluate_and_save(tracklists, job_id, track, candidates, matches[key].confidence, analyses)
+
+            def on_candidate_analyzed(host_path: str) -> None:
+                for track in dependents[host_path]:
+                    evaluate_track(track)
+
+            store.set_phase(job_id, PHASE_ANALYZING)
+            load_cached(dependents)
+            for track in to_match:
+                evaluate_track(track)
+            await analyze([path for path in dependents if path not in analyses], on_candidate_analyzed)
+
+        # Estado final. Si se ha cancelado, lo que falta por analizar queda pendiente
         store.set_phase(job_id, None)
-        store.update_progress(job_id, processed, tracklists.state_counts(job_id))
+        store.update_progress(job_id, processed, tracklists.state_counts(job_id), total=total)
 
     return search
 
 
-def reevaluate_track(tracklists: TracklistStore, job_id: str, list_idx: int, position: int,
-                     manual_choice: Optional[str]) -> None:
+def _key(track: dict) -> TrackKey:
+    return track["list_idx"], track["position"]
+
+
+def _unsupported_analysis(path: Path) -> dict:
+    """Resultado de un archivo de una playlist que el detector no sabe analizar (M4A, AIFF…)."""
+    extension = path.suffix.lower()
+    return {"file_name": path.name, "format": extension, "classification": CLASS_ERROR,
+            "duration": _read_duration(path), "reason": f"Formato {extension.lstrip('.').upper()} no admitido"}
+
+
+def _read_duration(path: Path) -> Optional[float]:
+    """Duración en segundos, que hace falta para saber si otra copia es la misma versión."""
+    try:
+        audio = MutagenFile(path)
+        return float(audio.info.length) if audio else None
+    except Exception as error:   # mutagen lanza de todo con archivos dañados
+        logger.warning("No se ha podido leer la duración de %s: %s", path, error)
+        return None
+
+
+# --- Archivos de las playlists ------------------------------------------------------
+
+def _locate_sources(tracklists: TracklistStore, job_id: str, tracks: list[dict], files: Files,
+                    read_tags: ReadTags, find_file: FindFile) -> None:
+    """Busca el archivo de cada canción de una playlist y lo anota en `located_path`.
+
+    Primero en su ruta. Si no está (movido, de Windows o con ruta relativa),
+    vale el único archivo de las carpetas elegidas con exactamente ese nombre.
+    Los archivos de fuera de las carpetas se añaden a `files`.
+    """
+    # macOS puede dar las tildes descompuestas: se compara siempre en NFC
+    by_path = {_nfc(path): path for path in files}
+    by_name: dict[str, list[str]] = {}
+    for path in files:
+        by_name.setdefault(_nfc(PurePosixPath(path).name), []).append(path)
+
+    playlist_tracks = [track for track in tracks if track["source_path"]]
+    for track in playlist_tracks:
+        source_path = track["source_path"]
+        located = by_path.get(_nfc(source_path)) or _outside_file(source_path, files, read_tags, find_file)
+        if located is None:
+            same_name = by_name.get(_nfc(PurePosixPath(source_path).name), [])
+            located = same_name[0] if len(same_name) == 1 else None
+        track["located_path"] = located
+        if located and (track["artist"], track["title"]) == _split_names(source_path)[:2]:
+            _use_tags(track, files[located][1])
+    tracklists.set_located(job_id, playlist_tracks)
+
+
+def _outside_file(host_path: str, files: Files, read_tags: ReadTags, find_file: FindFile) -> Optional[str]:
+    container_path = find_file(host_path)
+    if container_path is None:
+        return None
+    if host_path not in files:
+        stat = container_path.stat()
+        artist, title = read_tags(container_path)
+        files[host_path] = (container_path, IndexRow(host_path, stat.st_size, stat.st_mtime_ns, artist, title))
+    return host_path
+
+
+def _split_names(source_path: str) -> tuple[str, str, str]:
+    artist, full_title = names_from_path(source_path)
+    return (artist, *split_title_version(full_title))
+
+
+def _use_tags(track: dict, row: IndexRow) -> None:
+    """Sin nombres en la lista (M3U sin #EXTINF), las etiquetas son mejores que el nombre del archivo."""
+    if row.tag_artist and row.tag_title:
+        track["artist"] = row.tag_artist
+        track["title"], track["version"] = split_title_version(row.tag_title)
+
+
+def _nfc(text: str) -> str:
+    return unicodedata.normalize("NFC", text)
+
+
+# --- Evaluación ----------------------------------------------------------------------
+
+def _evaluate_and_save(tracklists: TracklistStore, job_id: str, track: dict, candidates: list[tuple[str, bool]],
+                       confidence: Optional[str], analyses: dict[str, dict]) -> None:
+    """Elige la copia de una canción entre sus candidatos (ruta, aceptado) y guarda su estado."""
+    copies = [Copy(path, analyses.get(path)) for path, _ in candidates]
+    accepted = [copy for copy, (_, is_accepted) in zip(copies, candidates) if is_accepted]
+    source_path, manual_choice = track["located_path"], track["manual_choice"]
+    if not source_path:
+        _save_evaluation(tracklists, job_id, _key(track), evaluate(accepted, copies, manual_choice))
+        return
+
+    source = Copy(source_path, analyses.get(source_path))
+    alternatives = [copy for copy in accepted if copy.host_path != source_path]
+    sure = confidence != CONFIDENCE_REVIEW
+    result = evaluate_playlist_track(source, alternatives, copies, manual_choice, sure)
+    _save_evaluation(tracklists, job_id, _key(track), result)
+    if result.state != STATE_PENDING and not manual_choice:
+        # Hay que revisarla si queda una copia mejor que no se ha elegido por ser dudosa
+        unresolved = result.chosen == source and any(improves(copy, source) for copy in alternatives)
+        tracklists.set_confidence(job_id, *_key(track), CONFIDENCE_REVIEW if unresolved else CONFIDENCE_SURE)
+
+
+def _save_evaluation(tracklists: TracklistStore, job_id: str, key: TrackKey, result: Evaluation) -> None:
+    tracklists.set_evaluation(job_id, *key, result.state, result.reason,
+                              result.chosen.host_path if result.chosen else None)
+
+
+def reevaluate_track(tracklists: TracklistStore, job_id: str, list_idx: int, position: int) -> None:
     """Recalcula el estado de una canción con sus candidatos y los análisis guardados.
 
     Se usa tras una elección manual, cuando el trabajo ya ha terminado.
     """
+    track = tracklists.get_track(job_id, list_idx, position)
     candidates = tracklists.candidates(job_id, list_idx, position).get((list_idx, position), [])
     analyses = tracklists.cached_analyses(candidate["host_path"] for candidate in candidates)
-    copies = [Copy(candidate["host_path"], analyses.get(candidate["host_path"])) for candidate in candidates]
-    accepted = [copy for copy, candidate in zip(copies, candidates) if candidate["accepted"]]
-    result = evaluate(accepted, copies, manual_choice)
-    tracklists.set_evaluation(job_id, list_idx, position, result.state, result.reason,
-                              result.chosen.host_path if result.chosen else None)
+    _evaluate_and_save(tracklists, job_id, track, [(c["host_path"], c["accepted"]) for c in candidates],
+                       track["confidence"], analyses)
 
 
 def _match_all(tracklists: TracklistStore, job_id: str, tracks: list[dict],
-               files: dict[str, tuple[Path, IndexRow]]) -> dict[TrackKey, TrackMatch]:
-    matcher = FileMatcher(IndexedFile(host_path, row.tag_artist, row.tag_title)
-                          for host_path, (_, row) in files.items())
+               library: list[tuple[Path, IndexRow]]) -> dict[TrackKey, TrackMatch]:
+    matcher = FileMatcher(IndexedFile(row.host_path, row.tag_artist, row.tag_title) for _, row in library)
     matches = {}
     for track in tracks:
-        key = (track["list_idx"], track["position"])
-        match = matcher.match(track["artist"], track["title"], track["version"])
-        tracklists.save_candidates(job_id, key[0], key[1],
+        match = matcher.match(track["artist"], track["title"], track["version"], exclude=track["located_path"])
+        if track["located_path"]:
+            match = _with_source(match, track["located_path"])
+        tracklists.save_candidates(job_id, *_key(track),
                                    [(c.host_path, c.score, c.accepted) for c in match.candidates],
                                    match.confidence)
-        matches[key] = match
+        matches[_key(track)] = match
     return matches
+
+
+def _with_source(match: TrackMatch, source_path: str) -> TrackMatch:
+    """Pone primero el archivo de la playlist: el usuario ya decidió que es esa canción."""
+    source = Candidate(host_path=source_path, score=SOURCE_SCORE, title_similarity=1.0, artist_found=True,
+                       version_exact=True, accepted=True)
+    return TrackMatch(candidates=[source, *match.candidates],
+                      confidence=match.confidence if match.accepted else CONFIDENCE_SURE, trimmed=match.trimmed)

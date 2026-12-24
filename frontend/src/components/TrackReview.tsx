@@ -83,7 +83,8 @@ export function TrackReview({ jobId, track, jobActive, onAnnounce }: Props) {
               <input type="radio" id={`${name}-auto`} name={name} value={AUTO}
                 checked={selected === AUTO} onChange={() => setSelected(AUTO)} />
               <label htmlFor={`${name}-auto`}>
-                <strong>Automática</strong> <span className="muted small">(la de mejor calidad real)</span>
+                <strong>Automática</strong> <span className="muted small">{track.located_path
+                  ? "(la de la playlist, salvo que haya una mejor que dure lo mismo)" : "(la de mejor calidad real)"}</span>
               </label>
             </div>
             {candidates.map((candidate, index) => {
@@ -98,6 +99,7 @@ export function TrackReview({ jobId, track, jobActive, onAnnounce }: Props) {
                   <div className="candidate-body">
                     <label htmlFor={id}>
                       <span className="file-name">{candidate.file_name}</span>
+                      {candidate.source && <strong className="small"> · la de la playlist</strong>}
                       {candidate.chosen && <strong className="small"> · elegida</strong>}
                       {!candidate.accepted && <span className="small muted"> · descartada por el nombre</span>}
                     </label>
@@ -108,7 +110,9 @@ export function TrackReview({ jobId, track, jobActive, onAnnounce }: Props) {
                       <span>{formatBitrate(candidate.bitrate)}</span>
                       <span>Corte {formatNumber(candidate.cutoff_frequency, "Hz", 0)}</span>
                       <span>{formatDuration(candidate.duration)}</span>
-                      <span className="muted">Coincidencia {formatNumber(candidate.score, "", 0).trim()}/100</span>
+                      {!candidate.source && (
+                        <span className="muted">Coincidencia {formatNumber(candidate.score, "", 0).trim()}/100</span>
+                      )}
                     </span>
                     <span className="small muted path">{candidate.host_path}</span>
                     </span>
@@ -116,11 +120,14 @@ export function TrackReview({ jobId, track, jobActive, onAnnounce }: Props) {
                 </div>
               );
             })}
-            <div className="candidate">
-              <input type="radio" id={`${name}-none`} name={name} value={NONE}
-                checked={selected === NONE} onChange={() => setSelected(NONE)} />
-              <label htmlFor={`${name}-none`}><strong>Ninguna es esta canción</strong></label>
-            </div>
+            {/* El archivo de una playlist siempre es la canción: el usuario ya lo decidió */}
+            {!track.located_path && (
+              <div className="candidate">
+                <input type="radio" id={`${name}-none`} name={name} value={NONE}
+                  checked={selected === NONE} onChange={() => setSelected(NONE)} />
+                <label htmlFor={`${name}-none`}><strong>Ninguna es esta canción</strong></label>
+              </div>
+            )}
           </fieldset>
           <div className="row" style={{ marginTop: 8 }}>
             <button type="submit" className="button-primary" aria-disabled={save.isPending || jobActive || unchanged}

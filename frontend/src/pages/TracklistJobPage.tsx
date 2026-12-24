@@ -7,7 +7,7 @@ import { TRACK_STATES, type Job, type TrackState, type TracklistSummary } from "
 import { StatusBadge } from "../components/Badges";
 import { Loading, ProgressBar } from "../components/Progress";
 import { STATE_STYLE, TrackTable } from "../components/TrackTable";
-import { describeSource, formatCount, formatDate, searchPhaseText, STATUS_LABELS, TRACK_STATE_LABELS } from "../format";
+import { describeSource, formatCount, formatDate, isCountingPhase, searchPhaseText, STATUS_LABELS, TRACK_STATE_LABELS } from "../format";
 import { useDocumentTitle } from "../hooks/useDocumentTitle";
 import { isActive, useLiveJob } from "../hooks/useLiveJob";
 
@@ -21,10 +21,14 @@ function searchTitle(job: Job | undefined): string {
   return `${STATUS_LABELS[job.status]} · ${describeSource(job)}`;
 }
 
+const FINISHED_LABELS: Partial<Record<Job["status"], string>> = {
+  completed: "Búsqueda completada", failed: "La búsqueda ha fallado", cancelled: "Búsqueda cancelada",
+};
+
 function finishedMessage(job: Job): string {
   if (isActive(job)) return "";
   const optimal = job.counts.optimal ?? 0;
-  return `Búsqueda ${STATUS_LABELS[job.status].toLowerCase()}: ${formatCount(optimal)} canciones óptimas`;
+  return `${FINISHED_LABELS[job.status]}: ${formatCount(optimal)} canciones óptimas`;
 }
 
 export function TracklistJobPage() {
@@ -96,8 +100,8 @@ export function TracklistJobPage() {
           {/* Sin aria-live: cambiaría con cada archivo. El final se anuncia abajo. */}
           <strong>
             {active ? `${searchPhaseText(data)}…` : searchPhaseText(data)}
-            {data.phase === "analyzing" || !active
-              ? ` · ${formatCount(data.processed)} de ${formatCount(data.total)} candidatos analizados`
+            {isCountingPhase(data) || !active
+              ? ` · ${formatCount(data.processed)} de ${formatCount(data.total)} archivos analizados`
               : ""}
           </strong>
           <span className="spacer" />
@@ -160,10 +164,17 @@ export function TracklistJobPage() {
   );
 }
 
+function trackCount(list: TracklistSummary): number {
+  return TRACK_STATES.reduce((sum, state) => sum + list.counts[state], 0);
+}
+
 /** Descargas de playlists y del listado. Las que no tendrían contenido se explican en lugar de enlazarse. */
 function Downloads({ jobId, lists }: { jobId: string; lists: TracklistSummary[] }) {
   const toImprove = lists.reduce((sum, list) => sum + list.counts.low_quality + list.counts.not_found, 0);
-  const anyOptimal = lists.some((list) => list.counts.optimal > 0);
+  const anyExported = lists.some((list) => list.exported > 0);
+  const playlists = lists.filter((list) => list.kind === "playlist");
+  const replaced = playlists.reduce((sum, list) => sum + list.replaced, 0);
+  const left = playlists.reduce((sum, list) => sum + trackCount(list) - list.exported, 0);
 
   return (
     <section className="card">
@@ -173,10 +184,12 @@ function Downloads({ jobId, lists }: { jobId: string; lists: TracklistSummary[] 
           <li key={list.list_idx}>
             <span>
               <strong>{list.name}</strong>
-              <span className="muted small"> · {formatCount(list.counts.optimal)} óptimas</span>
+              <span className="muted small"> · {list.kind === "playlist"
+                ? `${formatCount(list.exported)} de ${formatCount(trackCount(list))} canciones, ${formatCount(list.replaced)} con otro archivo`
+                : `${formatCount(list.exported)} óptimas`}</span>
             </span>
             <span className="row" style={{ gap: 8 }}>
-              {list.counts.optimal > 0 ? (
+              {list.exported > 0 ? (
                 <>
                   {/* El nombre de la lista va oculto tras el texto visible, para que el
                       nombre accesible empiece por lo que se ve y distinga cada enlace */}
@@ -188,14 +201,32 @@ function Downloads({ jobId, lists }: { jobId: string; lists: TracklistSummary[] 
                   </a>
                 </>
               ) : (
-                <span className="muted small">No hay canciones en calidad óptima</span>
+                <span className="muted small">
+                  {list.kind === "playlist" ? "Ninguna canción tiene archivo" : "No hay canciones en calidad óptima"}
+                </span>
               )}
             </span>
           </li>
         ))}
       </ul>
+      {(replaced > 0 || left > 0) && (
+        <div className="notice notice-info">
+          {replaced > 0 && (
+            <p style={{ margin: 0 }}>
+              {replaced === 1 ? "1 canción cambia" : `${formatCount(replaced)} canciones cambian`} de archivo. Para
+              Traktor son pistas nuevas: llegan <strong>sin tus puntos CUE ni tu rejilla</strong>.
+            </p>
+          )}
+          {left > 0 && (
+            <p style={{ margin: 0 }}>
+              {left === 1 ? "1 canción se queda" : `${formatCount(left)} canciones se quedan`} fuera de la playlist
+              porque falta su archivo y no hay otro seguro. Si alguna tiene candidatos, puedes elegirlo a mano.
+            </p>
+          )}
+        </div>
+      )}
       <div className="row">
-        {lists.length > 1 && anyOptimal && (
+        {lists.length > 1 && anyExported && (
           <>
             <a className="button" href={api.playlistsZipUrl(jobId, "nml")} download>Todas en Traktor (.zip)</a>
             <a className="button" href={api.playlistsZipUrl(jobId, "m3u8")} download>Todas en M3U8 (.zip)</a>

@@ -6,10 +6,11 @@ previa y la búsqueda el cliente los vuelve a mandar con la asignación de
 columnas que haya confirmado.
 """
 
+import asyncio
 import os
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
-from typing import Literal, Optional
+from typing import Callable, Literal, Optional
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile
@@ -18,18 +19,20 @@ from pydantic import TypeAdapter, ValidationError
 from src.tracklists.exporters import (DEFAULT_BOOT_VOLUME, PlaylistTrack, ReportRow, report_to_csv, report_to_xlsx,
                                       safe_file_name, to_m3u8, to_nml, to_zip)
 from src.tracklists.ranking import MANUAL_NONE, STATES
-from src.tracklists.reader import (MAX_FILE_BYTES, ColumnMapping, Tracklist, TracklistError, build_tracklist,
+from src.tracklists.playlists import ORIGINAL_TITLE, is_playlist, max_bytes, read_playlists
+from src.tracklists.reader import (KIND_PLAYLIST, ColumnMapping, Tracklist, TracklistError, build_tracklist,
                                    read_sheets)
 from src.web.dependencies import get_manager, get_settings, get_store
 from src.web.jobs import JobManager
+from src.web.paths import PathOutsideLibrary, host_to_container
 from src.web.routes.library import MUSIC_FOLDER_ID, _folder_root
-from src.web.schemas import (CopyInfo, Job, Track, TrackCandidate, TrackChoice, TrackDetail,
+from src.web.schemas import (CopyInfo, Job, PlaylistSelection, Track, TrackCandidate, TrackChoice, TrackDetail,
                              TracklistMappingChoice, TracklistPreview, TracklistSummary, TrackPage,
                              TrackPreview)
 from src.web.settings import Settings
 from src.web.store import SOURCE_TRACKLIST, JobStore
 from src.web.tracklist_jobs import SearchFolder, empty_search_counts, make_search_work, reevaluate_track
-from src.web.tracklist_store import TracklistStore
+from src.web.tracklist_store import OUTCOMES, TracklistStore
 
 router = APIRouter(tags=["listas"])
 
@@ -40,12 +43,17 @@ PREVIEW_RAW_ROWS = 8
 PREVIEW_TRACKS = 5
 
 StateParam = Literal["optimal", "low_quality", "not_found", "pending"]
+OutcomeParam = Literal["keep", "replace", "review", "no_better", "missing"]
+
+# Para distinguir en Traktor la playlist revisada de la original
+REVISED_SUFFIX = " (revisada)"
 
 FIXED_FOLDER_DETAIL = ("La carpeta fija /music no se puede usar para buscar listas: no se conoce su ruta en "
                        "el Mac, que es la que necesita la playlist. Añade la carpeta desde el explorador "
                        "del host en la pestaña Biblioteca.")
 
 _MAPPINGS = TypeAdapter(list[TracklistMappingChoice])
+_SELECTION = TypeAdapter(list[PlaylistSelection])
 
 
 def get_tracklists(store: JobStore = Depends(get_store)) -> TracklistStore:
@@ -55,10 +63,11 @@ def get_tracklists(store: JobStore = Depends(get_store)) -> TracklistStore:
 # --- Lectura de las listas --------------------------------------------------------
 
 async def _read_uploads(files: list[UploadFile],
-                        mappings_json: Optional[str]) -> list[tuple[Tracklist, list[list[str]]]]:
+                        mappings_json: Optional[str],
+                        boot_volume: str) -> list[tuple[Tracklist, list[list[str]]]]:
     """Lee los archivos subidos y aplica las asignaciones elegidas.
 
-    Devuelve cada lista con las filas de su hoja tal cual.
+    Devuelve cada lista con las filas de su hoja tal cual (ninguna en las playlists).
 
     Raises:
         HTTPException 400: archivo no válido o asignación mal formada.
@@ -74,8 +83,13 @@ async def _read_uploads(files: list[UploadFile],
     for upload in files:
         file_name = PurePosixPath((upload.filename or "lista").replace("\\", "/")).name
         # Uno más que el límite basta para saber si lo supera, sin leer más
-        data = await upload.read(MAX_FILE_BYTES + 1)
+        data = await upload.read(max_bytes(file_name) + 1)
         try:
+            if is_playlist(file_name):
+                # En un hilo: una colección de Traktor tarda en leerse
+                playlists = await asyncio.to_thread(read_playlists, file_name, data, boot_volume)
+                tracklists.extend((playlist, []) for playlist in playlists)
+                continue
             sheets = read_sheets(file_name, data)
         except TracklistError as error:
             raise HTTPException(status_code=400, detail=str(error))
@@ -101,6 +115,16 @@ def _parse_mappings(mappings_json: Optional[str]) -> dict[tuple[str, Optional[st
         title_has_version=choice.title_has_version, header_row=choice.header_row) for choice in choices}
 
 
+def _parse_selection(selection_json: Optional[str]) -> Optional[set[tuple[str, Optional[str]]]]:
+    """Playlists elegidas, o None si no se ha mandado ninguna selección (entran todas)."""
+    if selection_json is None:
+        return None
+    try:
+        return {(item.file_name, item.sheet_name) for item in _SELECTION.validate_json(selection_json)}
+    except ValidationError:
+        raise HTTPException(status_code=400, detail="La selección de playlists no es válida")
+
+
 def _mapping_fits(mapping: ColumnMapping, rows: list[list[str]]) -> bool:
     width = max((len(row) for row in rows), default=0)
     columns = [mapping.title, mapping.artist, mapping.version]
@@ -119,19 +143,22 @@ def _preview(tracklist: Tracklist, rows: list[list[str]]) -> TracklistPreview:
         raw_rows=rows[:PREVIEW_RAW_ROWS],
         sample=[TrackPreview(position=t.position, artist=t.artist, title=t.title, version=t.version)
                 for t in tracklist.tracks[:PREVIEW_TRACKS]],
-        track_count=len(tracklist.tracks), ignored_rows=tracklist.ignored_rows, warning=tracklist.warning)
+        track_count=len(tracklist.tracks), ignored_rows=tracklist.ignored_rows, warning=tracklist.warning,
+        kind=tracklist.kind)
 
 
 @router.post("/tracklists/preview", response_model=list[TracklistPreview],
              summary="Vista previa de listas de canciones",
-             description="Lee uno o varios .xlsx o .csv y devuelve, por hoja, la asignación de columnas "
+             description="Lee uno o varios .xlsx, .csv, .nml, .m3u o .m3u8 y devuelve, por hoja o playlist, la asignación de columnas "
                          "detectada, las primeras filas y las primeras canciones. Con `mappings` (JSON) se "
                          "vuelven a leer con la asignación elegida. No guarda nada.")
 async def preview_tracklists(
-    files: list[UploadFile] = File(description="Archivos .xlsx o .csv"),
+    files: list[UploadFile] = File(description="Archivos .xlsx, .csv, .nml, .m3u o .m3u8"),
     mappings: Optional[str] = Form(None, description="JSON: lista de asignaciones por archivo y hoja"),
+    settings: Settings = Depends(get_settings),
 ) -> list[TracklistPreview]:
-    return [_preview(tracklist, rows) for tracklist, rows in await _read_uploads(files, mappings)]
+    read = await _read_uploads(files, mappings, boot_volume_name(settings.host_root))
+    return [_preview(tracklist, rows) for tracklist, rows in read]
 
 
 # --- Búsqueda --------------------------------------------------------------------
@@ -148,21 +175,37 @@ def _search_folders(settings: Settings, store: JobStore, folder_ids: list[str]) 
     return folders
 
 
-def _start_search(store: JobStore, tracklists: TracklistStore, manager: JobManager,
+def _file_finder(settings: Settings) -> Callable[[str], Optional[Path]]:
+    """Localiza archivos del Mac fuera de las carpetas elegidas.
+
+    La ruta viene de un archivo subido: solo se aceptan las que caen dentro de
+    las zonas montadas del host.
+    """
+    def find(host_path: str) -> Optional[Path]:
+        try:
+            path = host_to_container(settings.host_root, host_path)
+            return path if path.is_file() else None
+        except (PathOutsideLibrary, OSError, ValueError):
+            return None
+    return find
+
+
+def _start_search(settings: Settings, store: JobStore, tracklists: TracklistStore, manager: JobManager,
                   folders: list[SearchFolder], lists: list[dict]) -> dict:
     """Crea el trabajo, guarda las listas y lanza la búsqueda.
 
     Cada elemento de `lists` lleva name, file_name, sheet_name, mapping,
-    ignored_rows y tracks (con su elección manual si viene de repetir).
+    ignored_rows, kind y tracks (con su elección manual si viene de repetir).
     """
     params = {"lists": [item["name"] for item in lists],
               "folders": [{"folder_id": f.folder_id, "host_path": f.host_path} for f in folders]}
     job = store.create_job(SOURCE_TRACKLIST, params, counts=empty_search_counts())
     for list_idx, item in enumerate(lists):
         tracklists.save_tracklist(job["id"], list_idx, item["name"], item["file_name"], item["sheet_name"],
-                                  item["mapping"], item["ignored_rows"], item["tracks"])
+                                  item["mapping"], item["ignored_rows"], item["tracks"], item["kind"])
     store.update_progress(job["id"], 0, tracklists.state_counts(job["id"]))
-    manager.start_work(job["id"], make_search_work(tracklists, folders))
+    manager.start_work(job["id"], make_search_work(tracklists, folders,
+                                                      find_file=_file_finder(settings)))
     return store.get_job(job["id"])
 
 
@@ -172,22 +215,29 @@ def _start_search(store: JobStore, tracklists: TracklistStore, manager: JobManag
                          "elegidas (las añadidas desde el host; no la fija /music). Responde 400 si una lista "
                          "no es válida o se elige /music, y 404 si una carpeta no existe o no está disponible.")
 async def create_tracklist_job(
-    files: list[UploadFile] = File(description="Archivos .xlsx o .csv"),
+    files: list[UploadFile] = File(description="Archivos .xlsx, .csv, .nml, .m3u o .m3u8"),
     folder_ids: list[str] = Form(description="Carpetas de la biblioteca donde buscar"),
     mappings: Optional[str] = Form(None, description="JSON: lista de asignaciones por archivo y hoja"),
+    playlists: Optional[str] = Form(None, description="JSON: playlists elegidas (file_name y sheet_name). Sin este "
+                                                      "campo entran todas; no afecta a los XLSX y CSV"),
     settings: Settings = Depends(get_settings),
     store: JobStore = Depends(get_store),
     tracklists: TracklistStore = Depends(get_tracklists),
     manager: JobManager = Depends(get_manager),
 ) -> dict:
     folders = _search_folders(settings, store, folder_ids)
-    read = [tracklist for tracklist, _ in await _read_uploads(files, mappings) if tracklist.tracks]
+    selected = _parse_selection(playlists)
+    uploads = await _read_uploads(files, mappings, boot_volume_name(settings.host_root))
+    read = [t for t, _ in uploads if t.tracks and (
+        t.kind != KIND_PLAYLIST or selected is None or (t.file_name, t.sheet_name) in selected)]
     if not read:
+        if selected is not None and any(t.kind == KIND_PLAYLIST for t, _ in uploads):
+            raise HTTPException(status_code=400, detail="Elige al menos una playlist para revisar")
         raise HTTPException(status_code=400, detail="Ninguna lista tiene canciones con la asignación elegida")
     lists = [{"name": t.name, "file_name": t.file_name, "sheet_name": t.sheet_name,
-              "mapping": asdict(t.mapping), "ignored_rows": t.ignored_rows,
+              "mapping": asdict(t.mapping) if t.mapping else {}, "ignored_rows": t.ignored_rows, "kind": t.kind,
               "tracks": [asdict(track) for track in t.tracks]} for t in read]
-    return _start_search(store, tracklists, manager, folders, lists)
+    return _start_search(settings, store, tracklists, manager, folders, lists)
 
 
 @router.post("/tracklist-jobs/{job_id}/rerun", response_model=Job, status_code=201,
@@ -207,10 +257,11 @@ async def rerun_tracklist_job(
     lists = []
     for item in tracklists.list_tracklists(job_id):
         item_tracks = [{"position": t["position"], "artist": t["artist"], "title": t["title"],
-                        "version": t["version"], "extra": t["extra"], "manual_choice": t["manual_choice"]}
+                        "version": t["version"], "extra": t["extra"], "manual_choice": t["manual_choice"],
+                        "source_path": t["source_path"]}
                        for t in tracks if t["list_idx"] == item["list_idx"]]
         lists.append(dict(item, tracks=item_tracks))
-    return _start_search(store, tracklists, manager, folders, lists)
+    return _start_search(settings, store, tracklists, manager, folders, lists)
 
 
 # --- Consulta y revisión ------------------------------------------------------------
@@ -241,7 +292,8 @@ def _track_detail(tracklists: TracklistStore, job_id: str, track: dict) -> Track
     candidates = tracklists.candidates(job_id, *key).get(key, [])
     analyses = tracklists.cached_analyses(c["host_path"] for c in candidates)
     items = [TrackCandidate(**_copy_info(c["host_path"], analyses.get(c["host_path"])), score=c["score"],
-                            accepted=c["accepted"], chosen=c["host_path"] == track["chosen_path"])
+                            accepted=c["accepted"], chosen=c["host_path"] == track["chosen_path"],
+                            source=c["host_path"] == track["located_path"])
              for c in candidates]
     return TrackDetail(**_track_out(track, analyses), candidates=items)
 
@@ -254,14 +306,22 @@ def list_search_lists(job_id: str, store: JobStore = Depends(get_store),
     tracks, _ = tracklists.list_tracks(job_id)
     summaries = []
     for item in tracklists.list_tracklists(job_id):
+        item_tracks = [track for track in tracks if track["list_idx"] == item["list_idx"]]
         counts = dict.fromkeys(STATES, 0) | {"review": 0}
-        for track in tracks:
-            if track["list_idx"] == item["list_idx"]:
-                counts[track["state"]] += 1
-                counts["review"] += track["review"]
+        for track in item_tracks:
+            counts[track["state"]] += 1
+            counts["review"] += track["review"]
+        outcomes = dict.fromkeys(OUTCOMES, 0) if item["kind"] == KIND_PLAYLIST else {}
+        for track in item_tracks:
+            if track["outcome"]:
+                outcomes[track["outcome"]] += 1
+        exported = _exported_tracks(item, item_tracks)
         summaries.append(TracklistSummary(list_idx=item["list_idx"], name=item["name"], file_name=item["file_name"],
                                           sheet_name=item["sheet_name"], ignored_rows=item["ignored_rows"],
-                                          counts=counts))
+                                          kind=item["kind"], counts=counts, outcomes=outcomes,
+                                          exported=len(exported),
+                                          replaced=sum(path != track["located_path"] for track, path in exported
+                                                       if track["source_path"])))
     return summaries
 
 
@@ -271,6 +331,7 @@ def list_search_tracks(
     list_idx: Optional[int] = Query(None, alias="list", ge=0, description="Solo esta lista"),
     state: Optional[list[StateParam]] = Query(None, description="Uno o varios estados"),
     review: Optional[bool] = Query(None, description="true = solo dudosas sin revisar"),
+    outcome: Optional[list[OutcomeParam]] = Query(None, description="Resultado de la revisión de una playlist"),
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
     store: JobStore = Depends(get_store),
@@ -278,7 +339,7 @@ def list_search_tracks(
 ) -> TrackPage:
     _search_or_404(store, job_id)
     tracks, total = tracklists.list_tracks(job_id, list_idx=list_idx, states=state or [], review=review,
-                                           offset=offset, limit=limit)
+                                           offset=offset, limit=limit, outcomes=outcome or [])
     analyses = tracklists.cached_analyses(t["chosen_path"] for t in tracks if t["chosen_path"])
     return TrackPage(items=[Track(**_track_out(t, analyses)) for t in tracks], total=total,
                      offset=offset, limit=limit)
@@ -319,7 +380,7 @@ def choose_track_copy(
         manual_choice = MANUAL_NONE if choice.none else None
 
     tracklists.set_manual_choice(job_id, list_idx, position, manual_choice)
-    reevaluate_track(tracklists, job_id, list_idx, position, manual_choice)
+    reevaluate_track(tracklists, job_id, list_idx, position)
     store.update_progress(job_id, job["processed"], tracklists.state_counts(job_id))
     return _track_detail(tracklists, job_id, tracklists.get_track(job_id, list_idx, position))
 
@@ -358,21 +419,43 @@ def boot_volume_name(host_root: Path) -> str:
     return DEFAULT_BOOT_VOLUME
 
 
-def _playlist_tracks(tracklists: TracklistStore, job_id: str, list_idx: int) -> list[PlaylistTrack]:
-    """Canciones óptimas de una lista, en su orden, con la copia elegida ahora mismo."""
-    tracks, _ = tracklists.list_tracks(job_id, list_idx=list_idx, states=["optimal"])
-    analyses = tracklists.cached_analyses(t["chosen_path"] for t in tracks)
-    return [PlaylistTrack(host_path=t["chosen_path"], artist=t["artist"],
-                          title=f"{t['title']} ({t['version']})" if t["version"] else t["title"],
-                          duration=(analyses.get(t["chosen_path"]) or {}).get("duration"))
-            for t in tracks]
+def _exported_tracks(item: dict, tracks: list[dict]) -> list[tuple[dict, str]]:
+    """Canciones que lleva la playlist de una lista, con la ruta de cada una.
+
+    De un XLSX o CSV, solo las óptimas. Una playlist importada se devuelve
+    completa, con la copia elegida o el archivo que ya usaba. Solo faltan las
+    canciones sin archivo y las que lo han perdido y tienen una coincidencia
+    dudosa, para no meter otra canción sin que el usuario lo sepa.
+    """
+    if item["kind"] == KIND_PLAYLIST:
+        paths = [(t, t["chosen_path"] or t["located_path"]) for t in tracks]
+        return [(t, path) for t, path in paths if path and (t["located_path"] or not t["review"])]
+    return [(t, t["chosen_path"]) for t in tracks if t["state"] == "optimal"]
+
+
+def _playlist_tracks(tracklists: TracklistStore, job_id: str, item: dict) -> list[PlaylistTrack]:
+    """Canciones de la playlist de una lista, en su orden, con la copia elegida ahora mismo."""
+    tracks, _ = tracklists.list_tracks(job_id, list_idx=item["list_idx"])
+    exported = _exported_tracks(item, tracks)
+    analyses = tracklists.cached_analyses(path for _, path in exported)
+    return [PlaylistTrack(host_path=path, artist=t["artist"], title=_full_title(t),
+                          duration=(analyses.get(path) or {}).get("duration"))
+            for t, path in exported]
+
+
+def _full_title(track: dict) -> str:
+    original = track["extra"].get(ORIGINAL_TITLE)
+    if original:
+        return original
+    return f"{track['title']} ({track['version']})" if track["version"] else track["title"]
 
 
 def _playlist_file(tracklists: TracklistStore, job_id: str, item: dict, extension: str,
                    boot_volume: str) -> tuple[str, bytes, int]:
-    tracks = _playlist_tracks(tracklists, job_id, item["list_idx"])
-    data = to_nml(item["name"], tracks, boot_volume) if extension == "nml" else to_m3u8(tracks)
-    return f"{safe_file_name(item['name'])}.{extension}", data, len(tracks)
+    tracks = _playlist_tracks(tracklists, job_id, item)
+    name = item["name"] + REVISED_SUFFIX if item["kind"] == KIND_PLAYLIST else item["name"]
+    data = to_nml(name, tracks, boot_volume) if extension == "nml" else to_m3u8(tracks)
+    return f"{safe_file_name(name)}.{extension}", data, len(tracks)
 
 
 def _attachment(data: bytes, media_type: str, file_name: str, headers: Optional[dict] = None) -> Response:
@@ -385,8 +468,8 @@ def _attachment(data: bytes, media_type: str, file_name: str, headers: Optional[
 
 @router.get("/tracklist-jobs/{job_id}/playlists/{list_idx}.{extension}",
             summary="Descargar la playlist de una lista",
-            description="`nml` (Traktor Pro 4, Import Playlist) o `m3u8`. Lleva las canciones óptimas en el "
-                        "orden de la lista, con la copia elegida en el momento de la descarga. La cabecera "
+            description="`nml` (Traktor Pro 4, Import Playlist) o `m3u8`. Lleva las canciones óptimas (todas, si "
+                        "la lista viene de una playlist) en su orden, con la copia elegida al descargar. La cabecera "
                         "`X-Playlist-Tracks` indica cuántas canciones tiene; con 0 la playlist está vacía.")
 def download_playlist(job_id: str, list_idx: int, extension: PlaylistFormat,
                       settings: Settings = Depends(get_settings), store: JobStore = Depends(get_store),
@@ -431,6 +514,6 @@ def download_report(job_id: str, extension: ReportFormat, store: JobStore = Depe
             title=track["title"], version=track["version"], state=track["state"], reason=track["reason"],
             host_path=track["chosen_path"] or "", format=analysis.get("format") or "",
             classification=analysis.get("classification") or "",
-            bitrate_kbps=round(bitrate / 1000) if bitrate else None))
+            bitrate_kbps=round(bitrate / 1000) if bitrate else None, source_path=track["source_path"] or ""))
     data = report_to_csv(rows) if extension == "csv" else report_to_xlsx(rows)
     return _attachment(data, REPORT_MEDIA_TYPES[extension], f"por-mejorar-{job_id[:8]}.{extension}")

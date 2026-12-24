@@ -109,7 +109,13 @@ class FileMatcher:
             for word in entry.name.words | set(words(file.tag_title)):
                 self._postings.setdefault(word, set()).add(entry_id)
 
-    def match(self, artist: str, title: str, version: str = "") -> TrackMatch:
+    def match(self, artist: str, title: str, version: str = "", exclude: Optional[str] = None) -> TrackMatch:
+        """Candidatos de una canción.
+
+        Args:
+            exclude: archivo que no se tiene en cuenta (el que ya usa una
+                playlist), para que su nombre no haga dudosas las otras copias.
+        """
         core_title, title_version = split_title_version(title)
         list_version = _list_version(version or title_version)
         folded_title = fold(core_title)
@@ -117,6 +123,8 @@ class FileMatcher:
 
         scored = []
         for entry in self._retrieve(folded_title):
+            if entry.file.host_path == exclude:
+                continue
             candidate = self._score(entry, folded_title, artists, list_version)
             if candidate is not None:
                 scored.append(candidate)

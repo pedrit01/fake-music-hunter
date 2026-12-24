@@ -42,10 +42,12 @@ class ReportRow:
     format: str = ""
     classification: str = ""
     bitrate_kbps: Optional[int] = None
+    source_path: str = ""       # archivo que usaba la playlist importada
 
 
 REPORT_HEADERS = ["Lista", "Posición", "Artista", "Título", "Versión", "Estado", "Motivo",
-                  "Copia actual (ruta en el Mac)", "Formato", "Clasificación", "Bitrate (kbps)"]
+                  "Copia actual (ruta en el Mac)", "Formato", "Clasificación", "Bitrate (kbps)",
+                  "Archivo en la playlist"]
 
 STATE_LABELS = {"optimal": "Óptima", "low_quality": "Baja calidad", "not_found": "No encontrada",
                 "pending": "Pendiente"}
@@ -139,7 +141,7 @@ def to_zip(files: Iterable[tuple[str, bytes]]) -> bytes:
 def _report_values(row: ReportRow) -> list:
     return [row.list_name, row.position, row.artist, row.title, row.version,
             STATE_LABELS.get(row.state, row.state), row.reason, row.host_path, row.format.lstrip(".").upper(),
-            row.classification, row.bitrate_kbps]
+            row.classification, row.bitrate_kbps, row.source_path]
 
 
 def report_to_csv(rows: Iterable[ReportRow]) -> bytes:

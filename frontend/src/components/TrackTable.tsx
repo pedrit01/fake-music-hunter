@@ -2,8 +2,8 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useState } from "react";
 
 import { api } from "../api/client";
-import { TRACK_STATES, type Track, type TrackState, type TracklistSummary } from "../api/types";
-import { formatBitrate, formatCount, TRACK_STATE_LABELS } from "../format";
+import { TRACK_OUTCOMES, TRACK_STATES, type Track, type TrackOutcome, type TrackState, type TracklistSummary } from "../api/types";
+import { formatBitrate, formatCount, TRACK_OUTCOME_LABELS, TRACK_STATE_LABELS } from "../format";
 import { TrackReview } from "./TrackReview";
 
 const PAGE_SIZE = 50;
@@ -44,6 +44,7 @@ export function trackLabel(track: Pick<Track, "artist" | "title" | "version">): 
  */
 export function TrackTable({ jobId, lists, jobActive, states, onStatesChange, reviewOnly, onReviewOnlyChange }: Props) {
   const [listIdx, setListIdx] = useState<number | undefined>(undefined);
+  const [outcome, setOutcome] = useState<TrackOutcome | undefined>(undefined);
   const [offset, setOffset] = useState(0);
   const [expanded, setExpanded] = useState<string | null>(null);
   // Anuncios de las elecciones, en una región que no se desmonta con las filas
@@ -52,14 +53,16 @@ export function TrackTable({ jobId, lists, jobActive, states, onStatesChange, re
   const reviewId = useId();
   const listFilterId = useId();
   const stateFilterId = useId();
+  const outcomeFilterId = useId();
 
   const statesKey = states.join(",");
-  useEffect(() => setOffset(0), [statesKey, reviewOnly, listIdx]);
+  useEffect(() => setOffset(0), [statesKey, reviewOnly, listIdx, outcome]);
 
   const filters = {
     list: listIdx,
     state: states,
     review: reviewOnly ? true : undefined,
+    outcome,
     offset,
     limit: PAGE_SIZE,
   };
@@ -98,6 +101,16 @@ export function TrackTable({ jobId, lists, jobActive, states, onStatesChange, re
               {TRACK_STATES.map((state) => <option key={state} value={state}>{TRACK_STATE_LABELS[state]}</option>)}
             </select>
           </span>
+          {lists.some((list) => list.kind === "playlist") && (
+            <span className="inline-field">
+              <label htmlFor={outcomeFilterId} className="small muted">Resultado</label>
+              <select id={outcomeFilterId} value={outcome ?? ""}
+                onChange={(e) => setOutcome(e.target.value === "" ? undefined : e.target.value as TrackOutcome)}>
+                <option value="">Todos</option>
+                {TRACK_OUTCOMES.map((value) => <option key={value} value={value}>{TRACK_OUTCOME_LABELS[value]}</option>)}
+              </select>
+            </span>
+          )}
           <span className="check-row">
             <input type="checkbox" id={reviewId} checked={reviewOnly}
               onChange={(e) => onReviewOnlyChange(e.target.checked)} />
@@ -142,6 +155,7 @@ export function TrackTable({ jobId, lists, jobActive, states, onStatesChange, re
                     </th>
                     <td>
                       <TrackBadge state={track.state} />
+                      {track.outcome && <div className="small"><strong>{TRACK_OUTCOME_LABELS[track.outcome]}</strong></div>}
                       <div className="small muted">{track.reason}</div>
                     </td>
                     <td className="hide-mobile">
@@ -154,6 +168,9 @@ export function TrackTable({ jobId, lists, jobActive, states, onStatesChange, re
                           </div>
                         </>
                       ) : <span className="muted">—</span>}
+                      {(track.outcome === "replace" || track.outcome === "missing") && track.source_path && (
+                        <div className="small muted">En la playlist: {fileNameOf(track.source_path)}</div>
+                      )}
                     </td>
                     <td className="hide-mobile small">{listNames.get(track.list_idx) ?? ""}</td>
                   </tr>
@@ -183,4 +200,8 @@ export function TrackTable({ jobId, lists, jobActive, states, onStatesChange, re
       )}
     </div>
   );
+}
+
+function fileNameOf(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
 }

@@ -131,3 +131,24 @@ def test_cache_entry_with_other_size_or_date_is_not_returned(stores):
     assert tracklists.cached_analysis("/V/a.flac", (101, 5)) is None
     assert tracklists.cached_analysis("/V/a.flac", (100, 6)) is None
     assert tracklists.cached_analyses(["/V/a.flac", "/V/otro.flac"]) == {"/V/a.flac": {"classification": "legitimate"}}
+
+
+def test_searches_from_before_playlists_become_tables(tmp_path):
+    database = tmp_path / "fmh.sqlite3"
+    store = JobStore(database)
+    job_id = add_search(store, TracklistStore(store))
+    store.close()
+    # Se deja la base como la creaba la versión sin playlists
+    connection = sqlite3.connect(database)
+    connection.executescript("ALTER TABLE tracklists DROP COLUMN kind; ALTER TABLE tracks DROP COLUMN source_path;"
+                             "ALTER TABLE tracks DROP COLUMN located_path;")
+    connection.close()
+
+    store = JobStore(database)
+    tracklists = TracklistStore(store)
+
+    assert tracklists.list_tracklists(job_id)[0]["kind"] == "table"
+    tracks, total = tracklists.list_tracks(job_id)
+    assert total == 2
+    assert all(t["source_path"] is None and t["outcome"] is None for t in tracks)
+    store.close()

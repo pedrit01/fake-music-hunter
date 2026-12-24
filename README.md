@@ -94,6 +94,20 @@ En la sección **Listas** subes una o varias listas de canciones, y la aplicaci�
 - Listado de **canciones por mejorar** (baja calidad y no encontradas) en `.xlsx` o `.csv`, con el motivo y la copia actual, para buscar mejores versiones.
 - Las playlists se generan al descargarlas, así que incluyen las elecciones que hayas hecho.
 
+**Revisar playlists que ya tienes.** En la misma sección puedes subir playlists de Traktor (`.nml`) o `.m3u`/`.m3u8`. También vale tu `collection.nml` entera, hasta 64 MB: marca qué playlists quieres revisar. La aplicación solo lee el archivo que subes y nunca escribe en tu colección.
+
+Primero se analiza el archivo que usa cada canción, y solo si no es óptimo se buscan otras copias. Cada canción acaba con uno de estos resultados:
+
+| Resultado | Qué significa | Qué lleva la playlist revisada |
+|---|---|---|
+| Se conserva | Tu archivo ya es óptimo | Tu archivo |
+| Hay una copia mejor | Otra copia segura, de mejor calidad y de la misma duración (±10 s) | La copia mejor |
+| Posible copia mejor, por revisar | La otra copia dura distinto o la coincidencia es dudosa: puede ser un radio edit u otro remix | Tu archivo, hasta que elijas |
+| No hay una copia mejor | Tu archivo no es óptimo, pero no hay nada mejor | Tu archivo |
+| Falta el archivo | No está en su ruta ni hay otro único con el mismo nombre | Otra copia si la coincidencia es segura; si no, nada |
+
+La playlist se descarga con el nombre original y "(revisada)". Las canciones que cambian de archivo son pistas nuevas para Traktor, así que llegan **sin tus puntos CUE ni tu rejilla**. Haz una copia de seguridad de la colección antes de importar.
+
 **Importar en Traktor Pro 4.** En el navegador de Traktor, clic derecho en "Playlists" → "Import Playlist" y elige el `.nml`. Las pistas de un disco externo usan el nombre del disco como volumen (`/Volumes/TRAKTOR_NVME/...` → `TRAKTOR_NVME`), y las de tu carpeta de usuario, el del disco de arranque ("Macintosh HD", que se lee del montaje `/Volumes`).
 
 **Limitaciones.**
@@ -307,11 +321,11 @@ El servicio web expone una API REST (FastAPI) para lanzar análisis desde otras 
 | GET | `/api/jobs/{id}/events` | Progreso en tiempo real (Server-Sent Events: `progress` y `done`) |
 | GET | `/api/jobs/{id}/report.csv` · `report.json` | Descarga del reporte (mismo formato que la CLI) |
 | POST | `/api/jobs/{id}/cancel` | Cancela un análisis en curso; los resultados ya obtenidos se conservan |
-| POST | `/api/tracklists/preview` | Vista previa de listas `.xlsx`/`.csv` (`multipart/form-data`, campo `files`; `mappings` opcional en JSON para cambiar las columnas). No guarda nada |
-| POST | `/api/tracklist-jobs` | Busca las listas en carpetas añadidas (`files`, `folder_ids`, `mappings`). 400 con la carpeta fija `/music` o listas no válidas, 404 con carpetas desconocidas o no disponibles |
+| POST | `/api/tracklists/preview` | Vista previa de listas `.xlsx`/`.csv` y playlists `.nml`/`.m3u`/`.m3u8` (`multipart/form-data`, campo `files`; `mappings` opcional en JSON para cambiar las columnas). No guarda nada |
+| POST | `/api/tracklist-jobs` | Busca las listas en carpetas añadidas (`files`, `folder_ids`, `mappings` y, para elegir playlists, `playlists`). 400 con la carpeta fija `/music` o listas no válidas, 404 con carpetas desconocidas o no disponibles |
 | POST | `/api/tracklist-jobs/{id}/rerun` | Repite una búsqueda con las mismas listas y carpetas, conservando las elecciones manuales |
 | GET | `/api/tracklist-jobs/{id}/lists` | Listas de una búsqueda con su recuento por estado |
-| GET | `/api/tracklist-jobs/{id}/tracks` | Canciones con la copia elegida, filtrables por `list`, `state` (uno o varios) y `review`, paginadas |
+| GET | `/api/tracklist-jobs/{id}/tracks` | Canciones con la copia elegida, filtrables por `list`, `state` (uno o varios), `review` y `outcome` (`keep`, `replace`, `review`, `no_better`, `missing`), paginadas |
 | GET | `/api/tracklist-jobs/{id}/tracks/{lista}/{posición}` | Una canción con sus candidatos y su análisis |
 | PUT | `/api/tracklist-jobs/{id}/tracks/{lista}/{posición}/choice` | Elige la copia: `{"host_path": "..."}`, `{"none": true}` (ninguna) o `{"auto": true}` |
 | GET | `/api/tracklist-jobs/{id}/playlists/{lista}.nml` · `.m3u8` | Playlist de Traktor o M3U8 con las canciones óptimas de la lista |
@@ -354,7 +368,7 @@ flowchart LR
 - **Núcleo compartido (`src/core`)**: `analyze_file` analiza un archivo y devuelve un `AnalysisResult`; nunca lanza excepciones, los fallos se convierten en resultados `error`. La CLI y la web lo usan igual, por eso coinciden siempre. Los exportadores CSV/JSON también son comunes.
 - **Análisis (`analyzer.py`, `detector.py`)**: carga los primeros 30 segundos con librosa, calcula el espectro (STFT) y aplica las reglas de cada formato.
 - **API (`src/web`)**: cada análisis es una tarea en segundo plano que reparte los archivos entre un pool de procesos, con como mucho `FMH_WORKERS` a la vez. Guarda cada resultado en SQLite según llega y publica el progreso por Server-Sent Events. Al arrancar, los análisis que quedaron a medias se marcan como fallidos, y una limpieza periódica borra subidas huérfanas y análisis antiguos.
-- **Listas (`src/tracklists`)**: lectura de XLSX/CSV, normalización de nombres, coincidencia, elección de la mejor copia y exportación (NML, M3U8, CSV, XLSX). No depende de la parte web; la búsqueda la ejecuta el mismo gestor de trabajos que los análisis, con un índice de archivos y una caché de análisis en SQLite.
+- **Listas (`src/tracklists`)**: lectura de XLSX/CSV y de playlists NML/M3U, normalización de nombres, coincidencia, elección de la mejor copia y exportación (NML, M3U8, CSV, XLSX). No depende de la parte web; la búsqueda la ejecuta el mismo gestor de trabajos que los análisis, con un índice de archivos y una caché de análisis en SQLite.
 - **Interfaz (`frontend/`)**: aplicación de una sola página que sirve la propia API; no hay otro servidor. Sigue el progreso por SSE y, si la conexión falla, consulta cada 2 segundos.
 - **CLI (`src/main.py`)**: no importa nada de la parte web, así que el ejecutable de Windows no incluye FastAPI.
 

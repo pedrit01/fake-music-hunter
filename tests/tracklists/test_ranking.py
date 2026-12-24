@@ -1,7 +1,9 @@
 """Elección de la mejor copia y estado de calidad."""
 
+import pytest
+
 from src.tracklists.ranking import (MANUAL_NONE, STATE_LOW_QUALITY, STATE_NOT_FOUND, STATE_OPTIMAL,
-                                    STATE_PENDING, Copy, best_copy, evaluate)
+                                    STATE_PENDING, Copy, best_copy, evaluate, evaluate_playlist_track)
 
 
 def copy(path, classification="legitimate", bitrate=None, cutoff=None, duration=None):
@@ -101,3 +103,43 @@ def test_not_found_with_candidates_says_there_is_something_to_review():
     evaluation = evaluate([], [other])
 
     assert (evaluation.state, evaluation.reason) == (STATE_NOT_FOUND, "No encontrada (hay títulos parecidos para revisar)")
+
+
+# --- Canciones de una playlist, que ya usan un archivo -----------------------------
+
+def playlist_copy(path, classification, bitrate=None, cutoff=20000, duration=300):
+    return Copy(path, {"classification": classification, "format": path[path.rfind("."):], "bitrate": bitrate,
+                       "cutoff_frequency": cutoff, "duration": duration})
+
+
+@pytest.mark.parametrize("source, other, replaced", [
+    # Óptimo: no se cambia por otro equivalente aunque tenga más corte
+    (playlist_copy("/a.wav", "legitimate", cutoff=20000), playlist_copy("/b.flac", "legitimate", cutoff=22000), False),
+    (playlist_copy("/a.flac", "fake"), playlist_copy("/b.wav", "legitimate"), True),
+    (playlist_copy("/a.flac", "fake"), playlist_copy("/b.wav", "suspicious"), True),
+    (playlist_copy("/a.flac", "fake"), playlist_copy("/b.wav", "fake"), False),
+    (playlist_copy("/a.mp3", "legitimate", 192000), playlist_copy("/b.mp3", "legitimate", 256000), True),
+    (playlist_copy("/a.wav", "suspicious"), playlist_copy("/b.mp3", "legitimate", 192000), False),
+    (playlist_copy("/a.m4a", "error"), playlist_copy("/b.wav", "suspicious"), False),
+    (playlist_copy("/a.m4a", "error"), playlist_copy("/b.mp3", "legitimate", 320000), True),
+])
+def test_playlist_file_changes_only_for_a_real_improvement(source, other, replaced):
+    result = evaluate_playlist_track(source, [other], [source, other])
+
+    assert result.chosen == (other if replaced else source)
+
+
+def test_doubtful_match_does_not_change_the_playlist_file():
+    source, other = playlist_copy("/a.flac", "fake"), playlist_copy("/b.wav", "legitimate")
+
+    assert evaluate_playlist_track(source, [other], [source, other], sure=False).chosen == source
+    assert evaluate_playlist_track(source, [other], [source, other], "/b.wav", sure=False).chosen == other
+
+
+@pytest.mark.parametrize("duration, replaced", [(309, True), (291, True), (311, False), (210, False), (None, False)])
+def test_playlist_file_only_changes_for_the_same_length(duration, replaced):
+    source = playlist_copy("/a.flac", "fake")
+    other = playlist_copy("/b.wav", "legitimate", duration=duration)
+
+    assert evaluate_playlist_track(source, [other], [source, other]).chosen == (other if replaced else source)
+    assert evaluate_playlist_track(source, [other], [source, other], "/b.wav").chosen == other

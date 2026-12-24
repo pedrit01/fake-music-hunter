@@ -14,6 +14,11 @@
 - Descargas: **playlist de Traktor (`.nml`)** y `.m3u8` por lista o todas en un `.zip`, y el listado de **canciones por mejorar** en `.xlsx` y `.csv`
 - Las búsquedas aparecen en el historial con su resumen por estado
 
+#### Revisión de playlists ya hechas
+- 🔎 La sección **Listas** admite playlists `.nml` de Traktor (también `collection.nml` entera, eligiendo cuáles revisar) y `.m3u`/`.m3u8`
+- Se analiza el archivo que usa cada canción y, solo si no es óptimo, se busca otra copia. El archivo cambia únicamente si la otra copia es mejor, segura y dura lo mismo (±10 s); si no, queda **por revisar**
+- La playlist revisada conserva todas las canciones con archivo, en su orden. La interfaz avisa de las que cambian de archivo, porque pierden los puntos CUE y la rejilla en Traktor
+
 ### 🔧 Interno
 - `JobManager` ejecuta "obras" genéricas con un contexto (analizar, publicar progreso, cancelar); el análisis de carpetas es una obra más
 - Primera migración de la base de datos: columna `jobs.phase`, añadida si falta

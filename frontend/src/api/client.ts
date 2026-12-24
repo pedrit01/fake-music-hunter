@@ -2,7 +2,7 @@
 
 import type {
   AnalysisResult, Health, HostFolder, Job, LibraryFolder, LibraryFolderEntry, LibraryJobParams, Page,
-  ResultFilters, Track, TrackChoice, TrackDetail, TrackFilters, TracklistMappingChoice, TracklistPreview,
+  PlaylistSelection, ResultFilters, Track, TrackChoice, TrackDetail, TrackFilters, TracklistMappingChoice, TracklistPreview,
   TracklistSummary,
 } from "./types";
 import type { PickedFile } from "../folderFiles";
@@ -114,8 +114,10 @@ export const api = {
     request<TracklistPreview[]>("/api/tracklists/preview",
       { method: "POST", body: tracklistForm(files, mappings) }),
 
-  createTracklistJob: (files: File[], mappings: TracklistMappingChoice[], folderIds: string[]) => {
+  createTracklistJob: (files: File[], mappings: TracklistMappingChoice[], playlists: PlaylistSelection[],
+    folderIds: string[]) => {
     const form = tracklistForm(files, mappings);
+    form.append("playlists", JSON.stringify(playlists));
     folderIds.forEach((id) => form.append("folder_ids", id));
     return request<Job>("/api/tracklist-jobs", { method: "POST", body: form });
   },

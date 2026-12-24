@@ -454,3 +454,10 @@ td.number, th.number { text-align: right; white-space: nowrap; }
 .candidate-info { display: flex; flex-direction: column; gap: 2px; }
 .candidate-metrics { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-variant-numeric: tabular-nums; }
 .path { word-break: break-all; }
+
+/* Playlists de una colección de Traktor: en columnas, porque suelen ser decenas */
+.playlist-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  column-gap: 16px;
+}

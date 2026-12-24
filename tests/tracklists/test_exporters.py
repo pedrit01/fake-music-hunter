@@ -103,7 +103,7 @@ def test_report_csv():
     assert rows[0] == REPORT_HEADERS
     assert [row[6] for row in rows[1:]] == ["Solo copias fake", "No encontrada", "MP3 de 192 kbps"]
     assert rows[1][5] == "Baja calidad" and rows[2][5] == "No encontrada"
-    assert rows[3][8:] == ["MP3", "legitimate", "192"]
+    assert rows[3][8:] == ["MP3", "legitimate", "192", ""]
 
 
 def test_report_xlsx():
@@ -115,5 +115,5 @@ def test_report_xlsx():
     assert len(rows) == 4
     assert [(row[0], row[1], row[6]) for row in rows[1:]] == [
         ("Hardcore", 4, "Solo copias fake"), ("Hardcore", 7, "No encontrada"), ("Cantaditas", 2, "MP3 de 192 kbps")]
-    assert sheet.auto_filter.ref == "A1:K4"
+    assert sheet.auto_filter.ref == "A1:L4"
     assert sheet["A1"].font.bold

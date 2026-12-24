@@ -29,6 +29,7 @@ def quick_analyze(path: Path, display_path: Optional[str] = None) -> AnalysisRes
         classification=classification,
         reason=f"clasificado como {classification} por el nombre",
         bitrate=320000,
+        duration=180.0 if "corto" in name else 300.0,
     )
 
 
