@@ -19,8 +19,10 @@ export function isActive(job: Job | undefined): boolean {
  *
  * Mientras el trabajo está activo escucha los eventos SSE del servidor. Si la
  * conexión SSE falla, pasa a consultar el estado cada pocos segundos.
+ * Con cada aviso se refrescan las consultas cuya clave empieza por
+ * `[dataKey, jobId]` (los resultados o las canciones de una búsqueda).
  */
-export function useLiveJob(jobId: string) {
+export function useLiveJob(jobId: string, dataKey = "results") {
   const queryClient = useQueryClient();
   const [sseFailed, setSseFailed] = useState(false);
   const refreshTimer = useRef<number | null>(null);
@@ -38,13 +40,13 @@ export function useLiveJob(jobId: string) {
 
     const refreshResults = (immediately: boolean) => {
       if (immediately) {
-        void queryClient.invalidateQueries({ queryKey: ["results", jobId] });
+        void queryClient.invalidateQueries({ queryKey: [dataKey, jobId] });
         return;
       }
       if (refreshTimer.current !== null) return;
       refreshTimer.current = window.setTimeout(() => {
         refreshTimer.current = null;
-        void queryClient.invalidateQueries({ queryKey: ["results", jobId] });
+        void queryClient.invalidateQueries({ queryKey: [dataKey, jobId] });
       }, RESULTS_REFRESH_MS);
     };
 
@@ -73,13 +75,13 @@ export function useLiveJob(jobId: string) {
         refreshTimer.current = null;
       }
     };
-  }, [jobId, active, sseFailed, queryClient]);
+  }, [jobId, dataKey, active, sseFailed, queryClient]);
 
   // Con polling, refrescamos los resultados cada vez que cambia el progreso
   const processed = job.data?.processed;
   useEffect(() => {
-    if (sseFailed) void queryClient.invalidateQueries({ queryKey: ["results", jobId] });
-  }, [processed, sseFailed, jobId, queryClient]);
+    if (sseFailed) void queryClient.invalidateQueries({ queryKey: [dataKey, jobId] });
+  }, [processed, sseFailed, jobId, dataKey, queryClient]);
 
   return job;
 }

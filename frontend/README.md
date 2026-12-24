@@ -10,8 +10,8 @@ En producción no hace falta ningún servidor aparte: FastAPI sirve la carpeta `
 src/
 ├── api/          # Tipos (alineados con src/web/schemas.py) y cliente HTTP
 ├── hooks/        # useHealth (detección de caídas) y useLiveJob (progreso SSE + polling)
-├── components/   # Biblioteca, subida, resumen, tabla de resultados, avisos
-├── pages/        # Nuevo análisis, trabajo (/jobs/:id) e historial (/jobs)
+├── components/   # Biblioteca, subida, resumen, tablas de resultados y de canciones, avisos
+├── pages/        # Nuevo análisis, trabajo (/jobs/:id), listas (/listas, /listas/:id) e historial (/jobs)
 ├── format.ts     # Textos en español y formato de números, fechas y tamaños
 └── styles.css    # Tokens de diseño (claro/oscuro) y estilos
 ```

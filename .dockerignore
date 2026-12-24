@@ -15,6 +15,7 @@ build
 output
 data
 tests
+examples
 openspec
 *.md
 .DS_Store
