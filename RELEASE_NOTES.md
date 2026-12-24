@@ -1,81 +1,67 @@
-## 🎵 Fake Music Hunter 2.2.0 - Carpetas de la biblioteca desde la web
+## 🎵 Fake Music Hunter 2.5.0 - Listas y playlists de Traktor
 
-Ahora puedes elegir desde la web las carpetas de música de tus discos y de tu carpeta de usuario, y analizarlas en su sitio, sin copiarlas ni subirlas. También se pueden subir carpetas enteras, y la interfaz se ha modernizado y es más accesible. La CLI no cambia.
+Sube tus listas de canciones (XLSX o CSV) y la aplicación encuentra la mejor copia de cada una en tus carpetas y genera la playlist de Traktor. También revisa las playlists que ya tienes en Traktor o en M3U: comprueba el archivo que usa cada canción y propone uno mejor si lo hay. La CLI no cambia.
 
 ### 🚀 Cómo usarla
 
-**Docker (interfaz web)**, con la imagen publicada en GitHub Container Registry para amd64 y arm64. Monta en solo lectura las zonas que quieras poder explorar, bajo `/host` y con la misma ruta:
+**Docker (interfaz web)**, con la imagen publicada en GitHub Container Registry para amd64 y arm64. Monta en solo lectura las zonas donde está tu música, bajo `/host` y con la misma ruta:
 
 ```bash
 docker run -d --name fake-music-hunter -p 127.0.0.1:8000:8000 \
   -v /Volumes:/host/Volumes:ro -v "$HOME":"/host$HOME":ro \
   -v fmh-data:/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.2.0
+  ghcr.io/pedrit01/fake-music-hunter:2.5.0
 ```
 
-Abre `http://localhost:8000` y, en la pestaña **Biblioteca**, pulsa **Añadir carpeta**. En Linux, cambia `/Volumes` por la carpeta de tus discos (`/media` o `/mnt`).
+Abre `http://localhost:8000`, añade tus carpetas en la pestaña **Biblioteca** y entra en **Listas**. En Linux, cambia `/Volumes` por la carpeta de tus discos (`/media` o `/mnt`).
 
-Con `docker compose`, o para construir la imagen tú mismo, clona el repositorio en esta versión. El compose ya monta tus discos y tu carpeta de usuario:
+Con `docker compose`, o para construir la imagen tú mismo:
 
 ```bash
-git clone --branch Version-2.2.0 https://github.com/pedrit01/fake-music-hunter.git
+git clone --branch Version-2.5.0 https://github.com/pedrit01/fake-music-hunter.git
 cd fake-music-hunter
 docker compose up -d
 ```
 
-**Si vienes de la 2.1.0:** tu montaje en `/music` sigue funcionando y aparece como carpeta fija (con compose, `MUSIC_DIR=/ruta docker compose up -d`). El historial se conserva.
+**Si vienes de la 2.2.0:** descarga la imagen nueva, borra el contenedor (`docker rm -f fake-music-hunter`) y vuelve a crearlo con el mismo volumen. El historial y las carpetas se conservan.
 
-> ⚠️ La aplicación no tiene autenticación y, con estos montajes, quien abra la web puede ver los nombres de las carpetas montadas (nunca modificarlas). Publica el puerto solo en `127.0.0.1`, como en los ejemplos.
+> ⚠️ **Haz una copia de seguridad de tu colección de Traktor antes de importar una playlist revisada.** Las canciones que cambian de archivo llegan sin CUE ni rejilla, y todavía no se ha comprobado si Traktor conserva los de las que no cambian.
 
-**CLI desde el código fuente:** sigue las instrucciones del [README](https://github.com/pedrit01/fake-music-hunter#-desarrollo).
+> ⚠️ La aplicación no tiene autenticación. Publica el puerto solo en `127.0.0.1`, como en los ejemplos.
 
 ---
 
 ### 🚀 Nuevas Características
 
-#### Carpetas de la biblioteca desde la web
-- 📂 **Añadir carpeta**: un explorador de tus discos y tu carpeta de usuario, con las rutas reales del Mac (`/Volumes/Disco/Musica`), y un campo **"Pegar ruta"** para la ruta copiada del Finder (⌥⌘C)
-- Las carpetas se analizan **en su sitio**, sin copiarlas ni subirlas, y siempre en solo lectura
-- La lista de carpetas se guarda en SQLite y sobrevive a reinicios. **Quitar** una carpeta no borra archivos ni análisis, y el historial conserva su ruta
-- Las carpetas de un disco desconectado aparecen como **"No disponible"** y vuelven solas al reconectarlo, sin reiniciar el contenedor
-- Las carpetas ocultas (`.ssh`, `.config`…) y `Library`/`Applications` de la carpeta de usuario no se muestran ni se pueden añadir. Las ocultas se rechazan también al navegar por la biblioteca
-- Si el contenedor no tiene nada montado, la web muestra las líneas exactas que hay que añadir al `docker-compose.yml`
+#### Listas de canciones y playlists de Traktor
+- 🎚️ Nueva sección **Listas**: sube una o varias listas `.xlsx` o `.csv` y busca cada canción en las carpetas de la biblioteca que elijas
+- La cabecera se detecta aunque haya filas de título antes, y se reconocen `Artista`, `Tema`, `Versión` y `Tema y versión`. Una **vista previa** permite cambiar las columnas antes de buscar
+- **Coincidencia aproximada** por nombre de archivo, carpetas y etiquetas, que distingue los remixes con nombre de las versiones neutras (`Original Mix`, `Remastered`…) y marca las dudosas **por revisar**
+- Se analizan **solo los candidatos**, y los análisis se guardan mientras el archivo no cambie: repetir una búsqueda solo analiza lo nuevo
+- **Mejor copia** por calidad real (clasificación, sin pérdida, bitrate, corte y duración) y estado de cada canción: óptima, baja calidad o no encontrada
+- Revisión manual: elegir otra copia o "Ninguna es esta canción", que se conserva al repetir la búsqueda
+- Descargas: **playlist de Traktor (`.nml`)** y `.m3u8` por lista o todas en un `.zip`, y el listado de **canciones por mejorar** en `.xlsx` y `.csv`
+- Las búsquedas aparecen en el historial con su resumen por estado
 
-#### Subida de carpetas
-- 📁 **"Elegir carpeta"** y arrastrar una carpeta a la zona de subida recorren todas sus subcarpetas. Lo que no es audio (portadas, `.cue`, `.log`) y los ocultos de macOS (`.DS_Store`, `._*`) se ignoran y solo se cuentan
-- Los resultados muestran la ruta relativa dentro de la carpeta (`Disco/CD1/01.flac`), y el historial describe la subida como `Subida de la carpeta "Disco" (12 archivos)`
-- La lista de archivos muestra el total y su tamaño y evita duplicados. Una subida admite hasta 1000 archivos; para colecciones mayores, la web remite a la pestaña "Biblioteca"
+#### Revisión de playlists ya hechas
+- 🔎 La sección **Listas** admite playlists `.nml` de Traktor (también `collection.nml` entera, eligiendo cuáles revisar) y `.m3u`/`.m3u8`
+- Se analiza el archivo que usa cada canción y, solo si no es óptimo, se busca otra copia. El archivo cambia únicamente si la otra copia es mejor, segura y dura lo mismo (±10 s); si no, queda **por revisar**
+- La coincidencia lee también las etiquetas de los WAV (ID3 y RIFF INFO)
+- La playlist revisada conserva todas las canciones con archivo, en su orden. La interfaz avisa de las que cambian de archivo, porque pierden los puntos CUE y la rejilla en Traktor
 
-#### Interfaz
-- 🎨 **Modo claro y oscuro** con `light-dark()` y `color-scheme`, de modo que los controles nativos también cambian de tema
-- ⏱️ Barras de progreso nativas (`<progress>`), con estado indeterminado mientras no se sabe cuánto falta y un único anuncio al terminar el análisis, en lugar de uno por archivo
-- 📊 Tablas con cabecera fija, ordenación accesible (el lector de pantalla anuncia el nuevo orden) y adaptación al ancho con container queries
-- ⌨️ Pestañas navegables con las flechas del teclado (`focusgroup`, con un polyfill que solo se carga en los navegadores que no lo soportan)
-- ♿ **Accesibilidad en la biblioteca**: al navegar entre carpetas, el foco pasa a la carpeta actual en vez de perderse. Los errores de "Pegar ruta", "Añadir esta carpeta", "Analizar" y "Quitar" se anuncian sin perder el foco, y las migas de pan son una lista ordenada con separadores que el lector de pantalla no lee
-- La interfaz ya no reintenta los errores 4xx de la API, así que se muestran al momento
-
-#### API HTTP
-- Nuevos endpoints: `GET /api/host` (explorar las zonas del host), `GET/POST /api/library/folders` y `DELETE /api/library/folders/{id}`
-- `GET /api/library` y `POST /api/jobs` aceptan `folder_id` (por defecto `music`, así que los clientes actuales siguen funcionando). Los trabajos sobre carpetas añadidas guardan `host_path` en `params`
-- `GET /api/health` añade `host_browsing_available`, y `library_available` pasa a ser verdadero si hay alguna carpeta disponible o zonas del host desde las que añadirlas
-- Nueva variable `FMH_HOST_ROOT` (por defecto `/host`)
-
-### ⚠️ Cambios en el despliegue
-
-- `docker-compose.yml` monta por defecto `/Volumes` (o `FMH_DISKS_DIR`) y tu carpeta de usuario en solo lectura bajo `/host`. **`MUSIC_DIR` deja de ser obligatoria**: si la defines, se sigue montando en `/music` y aparece como carpeta fija
-- La imagen ya no crea `/music`: sin montaje, la carpeta fija no aparece
-- En Linux, indica dónde están los discos con `FMH_DISKS_DIR=/media docker compose up -d`
-
-### 🐛 Correcciones de Bugs
-
-- ✅ Contraste insuficiente de los botones en modo oscuro
+### 🔧 Interno
+- `JobManager` ejecuta "obras" genéricas con un contexto (analizar, publicar progreso, cancelar); el análisis de carpetas es una obra más
+- Migraciones de la base de datos al arrancar: se añaden las columnas que falten (`jobs.phase` y las de las playlists). El historial de la 2.2.0 se conserva
+- Nueva dependencia web: `openpyxl`
 
 ### 🧪 Tests
-
-- 95 tests (62 en la 2.1.0): rutas del host y confinamiento (`..`, rutas relativas, carpetas ocultas, enlaces simbólicos que salen de la zona), carpetas de la biblioteca, exploración del host y subida de carpetas
-- Verificado con Playwright contra el `docker compose` real: añadir una carpeta de un disco externo, analizarla en su sitio sin copiar audio a `./data`, quitarla conservando el historial, y el foco y los anuncios de la pestaña "Biblioteca"
+- 277 tests (95 en la 2.2.0): lectura de listas y playlists, coincidencia, elección de la copia, exportación, migraciones y búsquedas completas
+- Probado con una colección real de Traktor: 23 playlists y 3295 entradas revisadas en menos de 3 minutos, y en 7 segundos al repetir
 
 ### 📚 Documentación
+- README con la sección de listas y playlists. Se corrige que cada versión incluía el ejecutable de Windows: el último publicado es el de la 2.0
+- Guía de contribución con la organización de `src/tracklists`
 
-- README reescrito para Docker y la web: inicio rápido con la imagen de GHCR, diagrama de arquitectura y la nueva sección "Añadir tus carpetas desde la web", con su aviso de seguridad y la nota para Linux
-- Guía de contribución actualizada a la arquitectura actual y al desarrollo solo con Docker
+### ⚠️ Limitaciones conocidas
+- Sin comprobar todavía si Traktor conserva los CUE y la rejilla de las pistas que no cambian al importar una playlist revisada. Haz antes una copia de seguridad de la colección
+- Las listas solo buscan en carpetas añadidas desde la web, no en `/music`, y los `.m4a` y `.aiff` no se analizan

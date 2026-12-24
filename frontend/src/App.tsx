@@ -6,6 +6,8 @@ import { useHealth } from "./hooks/useHealth";
 import { HistoryPage } from "./pages/HistoryPage";
 import { JobPage } from "./pages/JobPage";
 import { NewAnalysisPage } from "./pages/NewAnalysisPage";
+import { TracklistJobPage } from "./pages/TracklistJobPage";
+import { TracklistsPage } from "./pages/TracklistsPage";
 
 export default function App() {
   const health = useHealth();
@@ -21,6 +23,7 @@ export default function App() {
           </NavLink>
           <nav className="nav">
             <NavLink to="/" end>Nuevo análisis</NavLink>
+            <NavLink to="/listas">Listas</NavLink>
             <NavLink to="/jobs">Historial</NavLink>
           </nav>
         </div>
@@ -30,6 +33,8 @@ export default function App() {
           <Route path="/" element={<NewAnalysisPage />} />
           <Route path="/jobs" element={<HistoryPage />} />
           <Route path="/jobs/:jobId" element={<JobPage />} />
+          <Route path="/listas" element={<TracklistsPage />} />
+          <Route path="/listas/:jobId" element={<TracklistJobPage />} />
           <Route path="*" element={<p>Página no encontrada.</p>} />
         </Routes>
       </main>

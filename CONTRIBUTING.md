@@ -48,6 +48,11 @@ src/
 ├── scanner.py     → Búsqueda de archivos de audio
 ├── reporter.py    → Salida por consola (rich)
 ├── config.py      → Umbrales y constantes
+├── tracklists/    → Listas y playlists; no importa nada de src/web
+│   ├── reader.py, playlists.py →   Lectura de XLSX/CSV y de NML/M3U
+│   ├── normalize.py, matching.py → Coincidencia de cada canción con los archivos
+│   ├── ranking.py →   Mejor copia y cuándo cambiar el archivo de una playlist
+│   └── exporters.py → NML, M3U8, ZIP y listado CSV/XLSX
 └── web/           → API FastAPI: trabajos en segundo plano, SQLite, rutas seguras, subidas, limpieza
 frontend/src/      → Interfaz React + TypeScript (api/, hooks/, components/, pages/)
 tests/             → pytest; tests/web cubre la API con un analizador falso
@@ -84,6 +89,13 @@ Después de cambiar el algoritmo, pasa los tests y compara la clasificación de 
 4. Muéstrala en `reporter.py` y, si debe ir en el CSV, añádela a `CSV_FIELDS` en `core/reports.py`.
 5. Para verla en la web, añádela al tipo `AnalysisResult` de `frontend/src/api/types.ts`, que replica el modelo a mano, y al detalle de `ResultsTable.tsx`.
 
+## 🎚️ Modificar la coincidencia de listas
+
+- **Umbrales de coincidencia**: constantes al principio de `src/tracklists/matching.py`.
+- **Palabras de versión** (qué es un remix y qué es neutro): `src/tracklists/normalize.py`.
+- **Cambio de archivo en una playlist**: `improves` y `SAME_VERSION_SECONDS` en `src/tracklists/ranking.py`.
+- **Etiquetas**: si cambias cómo se leen, sube `TAGS_VERSION` en `src/web/tracklist_jobs.py` para que se relean.
+
 ## 🧪 Tests
 
 ```bash
@@ -95,6 +107,7 @@ docker run --rm -v "$PWD":/app fmh-dev pytest tests/test_detector.py::TestFakeDe
 - `test_detector.py` usa diccionarios de análisis escritos a mano.
 - `test_service.py` genera WAV sintéticos en el momento (ruido completo → legítimo, ruido filtrado a 16 kHz → fake, bytes basura → error), así que no hay audio en el repositorio.
 - `tests/web` crea la app con un analizador falso que clasifica por el nombre del archivo, de modo que los tests de la API son rápidos.
+- `tests/tracklists` cubre la lectura, la coincidencia, la elección y la exportación de listas con archivos generados en el propio test. No subas listas ni colecciones reales: `examples/` está fuera del repositorio.
 
 Todo cambio debe dejar los tests en verde y, si añade comportamiento, venir con tests nuevos.
 

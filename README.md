@@ -3,7 +3,7 @@
 [![Versión](https://img.shields.io/github/v/release/pedrit01/fake-music-hunter?label=versi%C3%B3n)](https://github.com/pedrit01/fake-music-hunter/releases)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-2496ED?logo=docker&logoColor=white)](https://github.com/pedrit01/fake-music-hunter/pkgs/container/fake-music-hunter)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13+-blue.svg)](https://www.python.org/downloads/)
-[![Tests](https://img.shields.io/badge/tests-62%20passing-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-277%20passing-brightgreen.svg)](tests/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Detecta archivos de audio falsos o "upscaleados" mediante análisis espectral: FLAC y WAV que en realidad vienen de un MP3, o MP3 etiquetados a 320 kbps que se codificaron a menos calidad.
@@ -17,6 +17,7 @@ Se usa desde el **navegador** (interfaz web en Docker), desde la **línea de com
 - [Qué detecta](#-qué-detecta)
 - [Inicio rápido](#-inicio-rápido)
 - [Interfaz web](#-interfaz-web)
+- [Listas de canciones y playlists de Traktor](#-listas-de-canciones-y-playlists-de-traktor)
 - [Docker](#-docker)
 - [Línea de comandos (CLI)](#-línea-de-comandos-cli)
 - [API HTTP](#-api-http)
@@ -46,10 +47,12 @@ Solo necesitas [Docker](https://docs.docker.com/get-docker/). La imagen está pu
 docker run -d --name fake-music-hunter -p 127.0.0.1:8000:8000 \
   -v "/ruta/a/tu/musica":/music:ro \
   -v fmh-data:/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.2.0
+  ghcr.io/pedrit01/fake-music-hunter:2.5.0
 ```
 
 Abre **http://localhost:8000**, elige una carpeta de tu biblioteca y pulsa "Analizar".
+
+Para elegir las carpetas desde la web, y para usar las [listas y playlists](#-listas-de-canciones-y-playlists-de-traktor), monta tus discos bajo `/host` en lugar de `/music`: ver [Añadir tus carpetas desde la web](#añadir-tus-carpetas-desde-la-web).
 
 Otras formas de usarlo:
 
@@ -57,7 +60,7 @@ Otras formas de usarlo:
 |-------|-----------|-------|
 | **Interfaz web en Docker** | Uso normal, cualquier sistema | [Docker](#-docker) |
 | **CLI dentro de Docker** | Scripts y reportes CSV/JSON sin instalar Python | [Modo CLI](#modo-cli-en-docker) |
-| **Ejecutable de Windows** | CLI en Windows sin Python ni Docker | [Releases](https://github.com/pedrit01/fake-music-hunter/releases) |
+| **Ejecutable de Windows** | CLI en Windows sin Python ni Docker | [Ejecutable de Windows](#ejecutable-de-windows) |
 | **Código fuente** | Desarrollo | [Desarrollo](#-desarrollo) |
 
 ## 🌐 Interfaz web
@@ -69,8 +72,49 @@ Otras formas de usarlo:
 - **Problemas primero**: los resultados salen ordenados por gravedad (Fake → Sospechoso → Error → Legítimo). Puedes filtrar por "Solo problemas", clasificación o formato, buscar por nombre y ordenar por cualquier columna. La ordenación se aplica a todos los resultados, no solo a la página visible.
 - **Detalle de cada archivo**: motivo de la clasificación y todas las métricas (bitrate, frecuencia de corte, presencia espectral, energía en altas frecuencias, rango dinámico…).
 - **Reportes CSV y JSON**, con el mismo formato que la CLI.
-- **Historial** de análisis, que se conserva entre reinicios.
+- **Listas**: sube tus listas de canciones (XLSX o CSV), encuentra la mejor copia de cada una en tus carpetas y descarga la playlist de Traktor y el listado de lo que falta. También revisa las playlists que ya tienes en Traktor o en M3U. Ver [Listas de canciones y playlists de Traktor](#-listas-de-canciones-y-playlists-de-traktor).
+- **Historial** de análisis y búsquedas de listas, que se conserva entre reinicios.
 - **Accesible y adaptada**: modo claro y oscuro, móvil, uso con teclado, lector de pantalla y "reducir movimiento".
+
+## 🎚️ Listas de canciones y playlists de Traktor
+
+En la sección **Listas** subes una o varias listas de canciones, y la aplicación busca cada canción en tus carpetas, se queda con la mejor copia y genera una playlist de Traktor con las que tienen calidad óptima.
+
+1. **Sube las listas**: archivos `.xlsx` (una lista por hoja) o `.csv` (con `;` o `,`, también el CSV de Excel en español). La cabecera puede estar en cualquiera de las primeras filas, aunque antes haya una fila de título. Se reconocen las columnas `Artista`/`Artist`, `Tema`/`Título`/`Title`/`Track` y `Versión`/`Mix`/`Remix`, o una sola columna `Tema y versión` con la versión entre paréntesis: `Heroes (DJ Juanma Remix)`. Las demás columnas se conservan como información de la canción.
+2. **Revisa la vista previa**: de cada lista ves las canciones, las filas ignoradas y las columnas asignadas. Si alguna está mal, o la hoja no tiene una cabecera reconocible, elige la fila de cabecera y las columnas en los desplegables.
+3. **Elige dónde buscar**: una o varias de las carpetas que has añadido desde el host. La carpeta fija `/music` no sirve, porque la playlist necesita la ruta de cada archivo en el Mac.
+4. **Busca**: se recorren las carpetas (solo `.mp3`, `.flac` y `.wav`), se emparejan los nombres de archivo, sus carpetas y sus etiquetas con cada canción, y se analizan solo los candidatos. Los análisis se guardan: si repites la búsqueda, solo se analizan los archivos nuevos o cambiados.
+
+**Coincidencia.** No importan las mayúsculas, las tildes, la puntuación, `_` en lugar de espacios, los números de pista o de cara (`101_`, `B2.`), los sufijos `(2)` ni `feat.`/`ft.`/`&`/`vs`. Un remix con nombre es otra canción: si la lista pide `My Way (DJ Juanma Remix)`, solo vale esa versión, y si no pide versión, los remixes con nombre no cuentan, salvo los de los propios artistas de la lista. Si solo tienes otras versiones, se ofrecen como candidatas para que elijas tú. Las indicaciones neutras (`Original Mix`, `Extended Mix`, `Remastered`, `Radio Edit`, el año) no impiden la coincidencia. Si no está claro (sin artista en el archivo, títulos muy parecidos, demasiados candidatos), la canción queda **por revisar**.
+
+**Mejor copia.** De todas las copias se elige por este orden: clasificación (legítimo, sospechoso, fake, error), WAV o FLAC antes que MP3, más bitrate en MP3, más frecuencia de corte y, por último, más duración.
+
+**Estados.** Una canción es **óptima** si su copia es legítima y es WAV, FLAC o un MP3 de 320 kbps. Es de **baja calidad** si la copia es sospechosa, fake, un MP3 de menos bitrate o no se pudo analizar, y **no encontrada** si no hay ninguna copia. En la tabla puedes desplegar cada canción, ver todos sus candidatos con sus métricas y elegir otra copia o indicar que ninguna es la canción. La elección se conserva si repites la búsqueda.
+
+**Descargas.**
+- Playlist de Traktor (`.nml`) y `.m3u8` de cada lista, con las canciones óptimas en el orden de la lista, o todas juntas en un `.zip`. Las playlists revisadas se descargan completas (ver más abajo).
+- Listado de **canciones por mejorar** (baja calidad y no encontradas) en `.xlsx` o `.csv`, con el motivo y la copia actual, para buscar mejores versiones.
+- Las playlists se generan al descargarlas, así que incluyen las elecciones que hayas hecho.
+
+**Revisar playlists que ya tienes.** En la misma sección puedes subir playlists de Traktor (`.nml`) o `.m3u`/`.m3u8`. También vale tu `collection.nml` entera, hasta 64 MB: marca qué playlists quieres revisar. La aplicación solo lee el archivo que subes y nunca escribe en tu colección.
+
+Primero se analiza el archivo que usa cada canción, y solo si no es óptimo se buscan otras copias. Cada canción acaba con uno de estos resultados:
+
+| Resultado | Qué significa | Qué lleva la playlist revisada |
+|---|---|---|
+| Se conserva | Tu archivo ya es óptimo | Tu archivo |
+| Hay una copia mejor | Otra copia segura, de mejor calidad y de la misma duración (±10 s) | La copia mejor |
+| Posible copia mejor, por revisar | La otra copia dura distinto o la coincidencia es dudosa: puede ser un radio edit u otro remix | Tu archivo, hasta que elijas |
+| No hay una copia mejor | Tu archivo no es óptimo, pero no hay nada mejor | Tu archivo |
+| Falta el archivo | No está en su ruta ni hay otro único con el mismo nombre | Otra copia si la coincidencia es segura; si no, nada |
+
+La playlist se descarga con el nombre original y "(revisada)". Las canciones que cambian de archivo son pistas nuevas para Traktor, así que llegan **sin tus puntos CUE ni tu rejilla**. Las que no cambian se importan con su misma ruta, pero todavía no se ha comprobado si Traktor conserva sus CUE: haz una copia de seguridad de la colección antes de importar.
+
+**Importar en Traktor Pro 4.** En el navegador de Traktor, clic derecho en "Playlists" → "Import Playlist" y elige el `.nml`. Las pistas de un disco externo usan el nombre del disco como volumen (`/Volumes/TRAKTOR_NVME/...` → `TRAKTOR_NVME`), y las de tu carpeta de usuario, el del disco de arranque ("Macintosh HD", que se lee del montaje `/Volumes`).
+
+**Limitaciones.**
+- Los archivos `.m4a` y `.aiff` no se buscan, porque el análisis no los admite. Una canción que solo tengas en esos formatos sale como no encontrada.
+- Las rutas de la playlist son las del Mac, así que las playlists solo sirven en el Mac cuyas carpetas se han montado. Con un host que no sea macOS no se han probado.
 
 ## 🐳 Docker
 
@@ -81,15 +125,15 @@ La imagen incluye la interfaz web, la API y la CLI. No hace falta instalar Pytho
 ### Imagen publicada
 
 ```bash
-docker pull ghcr.io/pedrit01/fake-music-hunter:2.2.0
+docker pull ghcr.io/pedrit01/fake-music-hunter:2.5.0
 
 docker run -d --name fake-music-hunter -p 127.0.0.1:8000:8000 \
   -v "/ruta/a/tu/musica":/music:ro \
   -v fmh-data:/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.2.0
+  ghcr.io/pedrit01/fake-music-hunter:2.5.0
 ```
 
-Hay una etiqueta por versión (`2.2.0`) y `latest`. Para actualizar, descarga la etiqueta nueva, borra el contenedor (`docker rm -f fake-music-hunter`) y vuelve a crearlo: el historial sigue en el volumen `fmh-data`.
+Hay una etiqueta por versión (`2.5.0`) y `latest`. Para actualizar, descarga la etiqueta nueva, borra el contenedor (`docker rm -f fake-music-hunter`) y vuelve a crearlo: el historial sigue en el volumen `fmh-data`.
 
 ### Con Docker Compose
 
@@ -98,7 +142,7 @@ Hay una etiqueta por versión (`2.2.0`) y `latest`. Para actualizar, descarga la
 ```bash
 git clone https://github.com/pedrit01/fake-music-hunter.git
 cd fake-music-hunter
-git checkout Version-2.2.0   # opcional: fija la versión
+git checkout Version-2.5.0   # opcional: fija la versión
 
 docker compose up -d
 ```
@@ -146,7 +190,7 @@ Con `docker run`, monta tú mismo las zonas con la misma ruta bajo `/host`:
 docker run -d --name fake-music-hunter -p 127.0.0.1:8000:8000 \
   -v /Volumes:/host/Volumes:ro -v "$HOME":"/host$HOME":ro \
   -v fmh-data:/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.2.0
+  ghcr.io/pedrit01/fake-music-hunter:2.5.0
 ```
 
 ### Construir la imagen
@@ -164,7 +208,7 @@ El mismo contenedor ejecuta la CLI con `cli` seguido de sus [opciones](#opciones
 
 ```bash
 docker run --rm -v "/ruta/a/tu/musica":/music:ro -v "$PWD/output":/data \
-  ghcr.io/pedrit01/fake-music-hunter:2.2.0 cli -p /music -o /data/reporte.csv -j /data/reporte.json
+  ghcr.io/pedrit01/fake-music-hunter:2.5.0 cli -p /music -o /data/reporte.csv -j /data/reporte.json
 ```
 
 ### Volúmenes
@@ -173,7 +217,7 @@ docker run --rm -v "/ruta/a/tu/musica":/music:ro -v "$PWD/output":/data \
 |-----------------------|-----|
 | `/host/...` | Zonas del host que se pueden explorar desde la web para añadir carpetas, montadas con su misma ruta (`/Volumes` en `/host/Volumes`). Siempre en solo lectura (`:ro`) |
 | `/music` | Opcional: biblioteca clásica, que aparece como carpeta fija. Móntala siempre en solo lectura (`:ro`); la aplicación nunca escribe en ella |
-| `/data` | Base de datos con el historial, subidas temporales y, en modo CLI, los reportes. Se puede borrar sin problema: solo contiene resultados que se pueden regenerar |
+| `/data` | Base de datos con el historial, la lista de carpetas, las búsquedas de listas y los análisis guardados, subidas temporales y, en modo CLI, los reportes. Si la borras, los análisis se pueden repetir, pero pierdes las carpetas añadidas y las copias elegidas a mano |
 
 ### Configuración
 
@@ -207,9 +251,9 @@ La CLI analiza una carpeta, muestra el resultado en la consola y, si se pide, gu
 
 ```bash
 # Con Docker (ver "Modo CLI en Docker")
-docker run --rm -v "/ruta/a/tu/musica":/music:ro ghcr.io/pedrit01/fake-music-hunter:2.2.0 cli -p /music
+docker run --rm -v "/ruta/a/tu/musica":/music:ro ghcr.io/pedrit01/fake-music-hunter:2.5.0 cli -p /music
 
-# Con el ejecutable de Windows (descárgalo de Releases)
+# Con el ejecutable de Windows (ver "Ejecutable de Windows")
 .\fake-music-hunter.exe -p "C:\Music"
 
 # Desde el código fuente (ver Desarrollo)
@@ -232,7 +276,7 @@ python -m src.main -p "/ruta/a/tu/musica"
 ### Ejemplo de salida
 
 ```
-Fake Music Hunter v2.2.0
+Fake Music Hunter v2.5.0
 ══════════════════════════════════════════════════
 
 📁 Escaneando: C:\Music\Albums
@@ -279,6 +323,16 @@ El servicio web expone una API REST (FastAPI) para lanzar análisis desde otras 
 | GET | `/api/jobs/{id}/events` | Progreso en tiempo real (Server-Sent Events: `progress` y `done`) |
 | GET | `/api/jobs/{id}/report.csv` · `report.json` | Descarga del reporte (mismo formato que la CLI) |
 | POST | `/api/jobs/{id}/cancel` | Cancela un análisis en curso; los resultados ya obtenidos se conservan |
+| POST | `/api/tracklists/preview` | Vista previa de listas `.xlsx`/`.csv` y playlists `.nml`/`.m3u`/`.m3u8` (`multipart/form-data`, campo `files`; `mappings` opcional en JSON para cambiar las columnas). No guarda nada |
+| POST | `/api/tracklist-jobs` | Busca las listas en carpetas añadidas (`files`, `folder_ids`, `mappings` y, para elegir playlists, `playlists`). 400 con la carpeta fija `/music` o listas no válidas, 404 con carpetas desconocidas o no disponibles |
+| POST | `/api/tracklist-jobs/{id}/rerun` | Repite una búsqueda con las mismas listas y carpetas, conservando las elecciones manuales |
+| GET | `/api/tracklist-jobs/{id}/lists` | Listas de una búsqueda con su recuento por estado y, en las playlists, por resultado |
+| GET | `/api/tracklist-jobs/{id}/tracks` | Canciones con la copia elegida, filtrables por `list`, `state` (uno o varios), `review` y `outcome` (`keep`, `replace`, `review`, `no_better`, `missing`), paginadas |
+| GET | `/api/tracklist-jobs/{id}/tracks/{lista}/{posición}` | Una canción con sus candidatos y su análisis |
+| PUT | `/api/tracklist-jobs/{id}/tracks/{lista}/{posición}/choice` | Elige la copia: `{"host_path": "..."}`, `{"none": true}` (ninguna) o `{"auto": true}` |
+| GET | `/api/tracklist-jobs/{id}/playlists/{lista}.nml` · `.m3u8` | Playlist de Traktor o M3U8: las canciones óptimas de una lista, o todas las que tienen archivo si es una playlist revisada |
+| GET | `/api/tracklist-jobs/{id}/playlists.zip?format=nml` | Todas las playlists en un `.zip` (`format`: `nml` o `m3u8`) |
+| GET | `/api/tracklist-jobs/{id}/report.csv` · `report.xlsx` | Listado de canciones en baja calidad o no encontradas |
 
 **Filtrar y ordenar resultados.** `classification` se puede repetir para pedir varias clasificaciones a la vez. `sort` ordena todos los resultados en el servidor, antes de paginar:
 
@@ -304,6 +358,7 @@ flowchart LR
     subgraph Contenedor Docker
         SPA["Interfaz web<br/>React + TypeScript"] -->|HTTP / SSE| API["API FastAPI<br/>src/web"]
         API --> JOBS["Gestor de trabajos<br/>pool de procesos"]
+        API --> TL["Listas<br/>src/tracklists"]
         API <--> DB[("SQLite<br/>/data")]
         JOBS --> CORE
         CLI["CLI<br/>src/main.py"] --> CORE["Núcleo de análisis<br/>src/core"]
@@ -315,6 +370,7 @@ flowchart LR
 - **Núcleo compartido (`src/core`)**: `analyze_file` analiza un archivo y devuelve un `AnalysisResult`; nunca lanza excepciones, los fallos se convierten en resultados `error`. La CLI y la web lo usan igual, por eso coinciden siempre. Los exportadores CSV/JSON también son comunes.
 - **Análisis (`analyzer.py`, `detector.py`)**: carga los primeros 30 segundos con librosa, calcula el espectro (STFT) y aplica las reglas de cada formato.
 - **API (`src/web`)**: cada análisis es una tarea en segundo plano que reparte los archivos entre un pool de procesos, con como mucho `FMH_WORKERS` a la vez. Guarda cada resultado en SQLite según llega y publica el progreso por Server-Sent Events. Al arrancar, los análisis que quedaron a medias se marcan como fallidos, y una limpieza periódica borra subidas huérfanas y análisis antiguos.
+- **Listas (`src/tracklists`)**: lectura de XLSX/CSV y de playlists NML/M3U, normalización de nombres, coincidencia, elección de la mejor copia y exportación (NML, M3U8, CSV, XLSX). No depende de la parte web; la búsqueda la ejecuta el mismo gestor de trabajos que los análisis, con un índice de archivos y una caché de análisis en SQLite.
 - **Interfaz (`frontend/`)**: aplicación de una sola página que sirve la propia API; no hay otro servidor. Sigue el progreso por SSE y, si la conexión falla, consulta cada 2 segundos.
 - **CLI (`src/main.py`)**: no importa nada de la parte web, así que el ejecutable de Windows no incluye FastAPI.
 
@@ -387,6 +443,7 @@ fake-music-hunter/
 │   ├── main.py          # CLI
 │   ├── core/            # Núcleo compartido: análisis de un archivo, resultado y reportes CSV/JSON
 │   ├── web/             # API FastAPI: trabajos, SQLite, rutas seguras, subidas, limpieza
+│   ├── tracklists/      # Listas y playlists: lectura, coincidencia, mejor copia y exportación
 │   ├── analyzer.py      # Análisis espectral (STFT, presencia espectral, corte)
 │   ├── detector.py      # Reglas de clasificación por formato
 │   ├── scanner.py       # Búsqueda de archivos de audio
@@ -402,7 +459,7 @@ fake-music-hunter/
 
 ### Ejecutable de Windows
 
-El `.exe` de cada versión está en [Releases](https://github.com/pedrit01/fake-music-hunter/releases). Para compilarlo tú, en Windows y con el Python del entorno virtual:
+El último `.exe` publicado es el de la [versión 2.0](https://github.com/pedrit01/fake-music-hunter/releases/tag/Version-2.0). Para tener la CLI actual, compílalo tú, en Windows y con el Python del entorno virtual:
 
 ```powershell
 python -m PyInstaller --onefile --name fake-music-hunter src\main.py --noconfirm
